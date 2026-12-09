@@ -109,21 +109,35 @@ function createBrickTexture(): THREE.CanvasTexture {
   c.height = 512;
   const ctx = c.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "#2b1d19"; // mortar
+    ctx.fillStyle = "#261a16"; // recessed mortar
     ctx.fillRect(0, 0, 512, 512);
     const rows = 12;
     const cols = 6;
     const bh = 512 / rows;
     const bw = 512 / cols;
-    const brickTones = ["#6e2e24", "#7c3529", "#5c251d", "#743125", "#652920"];
+    const brickTones = ["#6e2e24", "#7b3428", "#5b241c", "#743125", "#64281f", "#53221a"];
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (bw * 0.5);
       for (let col = -1; col <= cols; col++) {
-        const tone = brickTones[Math.abs(r * 7 + col * 3) % brickTones.length];
+        const bx = col * bw + offset + 3;
+        const by = r * bh + 3;
+        const w = bw - 6;
+        const h = bh - 6;
+        const tone = brickTones[Math.abs(r * 7 + col * 3 + r * col) % brickTones.length];
         ctx.fillStyle = tone;
-        ctx.fillRect(col * bw + offset + 3, r * bh + 3, bw - 6, bh - 6);
-        ctx.fillStyle = "rgba(255, 210, 175, 0.07)";
-        ctx.fillRect(col * bw + offset + 3, r * bh + 3, bw - 6, 4);
+        ctx.fillRect(bx, by, w, h);
+        // Subtle top bevel highlight & bottom mortar shadow
+        ctx.fillStyle = "rgba(255, 212, 176, 0.09)";
+        ctx.fillRect(bx, by, w, 3);
+        ctx.fillStyle = "rgba(12, 5, 3, 0.24)";
+        ctx.fillRect(bx, by + h - 3, w, 3);
+        // Fine kiln-fired speckle grain
+        for (let g = 0; g < 10; g++) {
+          const gx = bx + (((Math.sin((r * 31 + col * 17 + g * 13) * 12.9898) * 43758.5453) % 1) + 1) % 1 * (w - 4);
+          const gy = by + (((Math.cos((r * 19 + col * 23 + g * 7) * 78.233) * 19341.123) % 1) + 1) % 1 * (h - 4);
+          ctx.fillStyle = g % 2 === 0 ? "rgba(22, 8, 5, 0.22)" : "rgba(218, 148, 108, 0.11)";
+          ctx.fillRect(gx, gy, 3 + (g % 3), 2);
+        }
       }
     }
   }
@@ -132,6 +146,219 @@ function createBrickTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1.2, 2.2);
+  return tex;
+}
+
+function createCarvedStoneTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 512, 512);
+    grad.addColorStop(0, "#7f776a");
+    grad.addColorStop(0.5, "#6f685c");
+    grad.addColorStop(1, "#7b7367");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle limestone mineral speckles and chiseled ashlar grain
+    for (let i = 0; i < 1600; i++) {
+      const x = (((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1 * 512;
+      const y = (((Math.sin(i * 78.233) * 19341.123) % 1) + 1) % 1 * 512;
+      const sz = 1.5 + (i % 4);
+      ctx.fillStyle = i % 3 === 0 ? "rgba(38, 34, 28, 0.16)" : "rgba(235, 224, 202, 0.11)";
+      ctx.fillRect(x, y, sz, sz * 0.7);
+    }
+    // Faint horizontal tooling marks
+    for (let y = 0; y < 512; y += 24) {
+      ctx.fillStyle = y % 48 === 0 ? "rgba(255, 245, 225, 0.04)" : "rgba(25, 22, 18, 0.06)";
+      ctx.fillRect(0, y, 512, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function createFirebrickTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#17110e"; // soot-darkened mortar
+    ctx.fillRect(0, 0, 512, 512);
+    const rows = 14;
+    const cols = 6;
+    const bh = 512 / rows;
+    const bw = 512 / cols;
+    const tones = ["#4a3529", "#553d2e", "#3f2c22", "#4e382b", "#453024"];
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (bw * 0.5);
+      for (let col = -1; col <= cols; col++) {
+        ctx.fillStyle = tones[Math.abs(r * 5 + col * 3) % tones.length];
+        ctx.fillRect(col * bw + offset + 3, r * bh + 3, bw - 6, bh - 6);
+      }
+    }
+    // Heavy authentic hearth soot arch darkening near the upper flue + subtle ember warmth at bottom
+    const soot = ctx.createRadialGradient(256, 430, 50, 256, 210, 390);
+    soot.addColorStop(0, "rgba(185, 76, 24, 0.14)");
+    soot.addColorStop(0.42, "rgba(24, 15, 11, 0.45)");
+    soot.addColorStop(1, "rgba(10, 7, 6, 0.88)");
+    ctx.fillStyle = soot;
+    ctx.fillRect(0, 0, 512, 512);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCharredBarkTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#221610";
+    ctx.fillRect(0, 0, 256, 256);
+    // Deep organic wood bark furrows
+    for (let x = 0; x < 256; x += 5) {
+      const dark = x % 10 === 0;
+      ctx.fillStyle = dark ? "#120b08" : "#2f1e15";
+      ctx.fillRect(x, 0, 3 + (x % 3), 256);
+    }
+    for (let i = 0; i < 240; i++) {
+      const x = (((Math.sin(i * 41.3) * 13579.2) % 1) + 1) % 1 * 256;
+      const y = (((Math.cos(i * 19.7) * 9876.5) % 1) + 1) % 1 * 256;
+      ctx.fillStyle = i % 4 === 0 ? "rgba(10, 6, 4, 0.65)" : "rgba(86, 58, 38, 0.25)";
+      ctx.fillRect(x, y, 3, 14 + (i % 16));
+    }
+    // Charred glowing ember fissures tucked along the bottom/underside band
+    for (let e = 0; e < 26; e++) {
+      const ex = (((Math.sin(e * 67.1) * 43758.5) % 1) + 1) % 1 * 240;
+      const ey = 178 + (((Math.cos(e * 29.3) * 19341.1) % 1) + 1) % 1 * 68;
+      ctx.fillStyle = e % 3 === 0 ? "rgba(255, 130, 28, 0.42)" : "rgba(210, 52, 10, 0.34)";
+      ctx.fillRect(ex, ey, 2.5, 10 + (e % 12));
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function createFlameTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 256);
+
+    // Paint a feathered S-curved licking flame tongue using layered bezier flame silhouettes
+    const drawFlameShape = (
+      cx: number,
+      bottomY: number,
+      topY: number,
+      halfW: number,
+      sway: number,
+      gradStops: Array<[number, string]>,
+      blurPx: number,
+    ) => {
+      ctx.save();
+      ctx.filter = `blur(${blurPx}px)`;
+      const grad = ctx.createLinearGradient(cx, bottomY, cx, topY);
+      for (const [stop, color] of gradStops) grad.addColorStop(stop, color);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(cx, bottomY);
+      ctx.bezierCurveTo(
+        cx - halfW * 1.18, bottomY - (bottomY - topY) * 0.16,
+        cx - halfW * 0.85 + sway * 0.5, bottomY - (bottomY - topY) * 0.58,
+        cx + sway, topY,
+      );
+      ctx.bezierCurveTo(
+        cx + halfW * 0.65 + sway * 0.6, bottomY - (bottomY - topY) * 0.54,
+        cx + halfW * 1.15, bottomY - (bottomY - topY) * 0.16,
+        cx, bottomY,
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Soft deep-orange outer envelope
+    drawFlameShape(64, 232, 34, 42, 6, [
+      [0.0, "rgba(255, 118, 20, 0.0)"],
+      [0.14, "rgba(255, 126, 22, 0.62)"],
+      [0.52, "rgba(248, 86, 12, 0.42)"],
+      [0.85, "rgba(210, 40, 4, 0.14)"],
+      [1.0, "rgba(180, 20, 0, 0.0)"],
+    ], 9);
+
+    // Primary golden-amber dancing tongue
+    drawFlameShape(64, 226, 52, 30, -5, [
+      [0.0, "rgba(255, 196, 68, 0.0)"],
+      [0.16, "rgba(255, 204, 82, 0.88)"],
+      [0.55, "rgba(255, 146, 32, 0.68)"],
+      [0.88, "rgba(235, 70, 10, 0.18)"],
+      [1.0, "rgba(200, 35, 0, 0.0)"],
+    ], 5);
+
+    // Secondary slender curling tip lick
+    drawFlameShape(68, 198, 26, 16, 10, [
+      [0.0, "rgba(255, 178, 52, 0.0)"],
+      [0.22, "rgba(255, 164, 42, 0.64)"],
+      [0.72, "rgba(245, 92, 14, 0.28)"],
+      [1.0, "rgba(210, 36, 0, 0.0)"],
+    ], 4);
+
+    // Incandescent pale-gold inner flame core
+    drawFlameShape(64, 220, 118, 17, 2, [
+      [0.0, "rgba(255, 252, 224, 0.0)"],
+      [0.24, "rgba(255, 254, 234, 0.98)"],
+      [0.68, "rgba(255, 224, 124, 0.72)"],
+      [1.0, "rgba(255, 150, 34, 0.0)"],
+    ], 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCandleFlameTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, 64, 128);
+    // Warm amber outer halo
+    const halo = ctx.createRadialGradient(32, 74, 2, 32, 68, 30);
+    halo.addColorStop(0, "rgba(255, 222, 130, 0.88)");
+    halo.addColorStop(0.45, "rgba(255, 152, 48, 0.36)");
+    halo.addColorStop(1, "rgba(255, 110, 20, 0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, 64, 128);
+    // Slender teardrop heart
+    ctx.save();
+    ctx.scale(0.55, 1.35);
+    const tear = ctx.createRadialGradient(58, 56, 1, 58, 52, 24);
+    tear.addColorStop(0, "rgba(255, 254, 240, 1)");
+    tear.addColorStop(0.42, "rgba(255, 220, 115, 0.82)");
+    tear.addColorStop(1, "rgba(255, 120, 20, 0)");
+    ctx.fillStyle = tear;
+    ctx.beginPath();
+    ctx.arc(58, 52, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -401,8 +628,13 @@ export function mountScene(
   const context = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
   if (!context) return undefined;
 
+  const initW = Math.max(1, canvas.clientWidth || window.innerWidth);
+  const initH = Math.max(1, canvas.clientHeight || window.innerHeight);
+  const initDpr = Math.min(window.devicePixelRatio || 1, 2);
+
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(initDpr);
+  renderer.setSize(initW, initH, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
@@ -417,7 +649,9 @@ export function mountScene(
   scene.environment = envTarget.texture;
   scene.environmentIntensity = 0.26;
 
-  const camera = new THREE.PerspectiveCamera(37, 16 / 9, 0.1, 70);
+  const camera = new THREE.PerspectiveCamera(37, initW / initH, 0.1, 70);
+  camera.aspect = initW / initH;
+  camera.updateProjectionMatrix();
   camera.position.set(...CAMERA_PRESETS.workshop.pos);
 
   const controls = new OrbitControls(camera, canvas);
@@ -435,30 +669,42 @@ export function mountScene(
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.44, 0.85);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.22, 0.44, 0.85);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
+  composer.setPixelRatio(initDpr);
+  composer.setSize(initW, initH);
 
   const textures: THREE.Texture[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
-  const trackTex = <T extends THREE.Texture>(t: T) => { textures.push(t); return t; };
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const trackTex = <T extends THREE.Texture>(t: T, sharp = false) => {
+    if (sharp) t.anisotropy = maxAniso;
+    textures.push(t);
+    return t;
+  };
   const trackGeo = <T extends THREE.BufferGeometry>(g: T) => { geometries.push(g); return g; };
   const trackMat = <T extends THREE.Material>(m: T) => { materials.push(m); return m; };
 
   // Procedural textures
-  const walnutTex = trackTex(createWalnutTexture());
-  const wainscotTex = trackTex(createWainscotTexture());
-  const brickTex = trackTex(createBrickTexture());
-  const crateTexA = trackTex(createCrateTexture("BAY 05 · EXPRESS"));
-  const crateTexB = trackTex(createCrateTexture("GUILDMAS · 2026"));
-  const kraftHeroTex = trackTex(createKraftLabelTexture(true));
-  const kraftPlainTex = trackTex(createKraftLabelTexture(false));
-  const baySignTex = trackTex(createBaySignTexture());
-  const nightSkyTex = trackTex(createNightSkyTexture());
+  const walnutTex = trackTex(createWalnutTexture(), true);
+  const wainscotTex = trackTex(createWainscotTexture(), true);
+  const brickTex = trackTex(createBrickTexture(), true);
+  const carvedStoneTex = trackTex(createCarvedStoneTexture(), true);
+  const firebrickTex = trackTex(createFirebrickTexture(), true);
+  const charredBarkTex = trackTex(createCharredBarkTexture(), true);
+  const flameTex = trackTex(createFlameTexture());
+  const candleFlameTex = trackTex(createCandleFlameTexture());
+  const crateTexA = trackTex(createCrateTexture("BAY 05 · EXPRESS"), true);
+  const crateTexB = trackTex(createCrateTexture("GUILDMAS · 2026"), true);
+  const kraftHeroTex = trackTex(createKraftLabelTexture(true), true);
+  const kraftPlainTex = trackTex(createKraftLabelTexture(false), true);
+  const baySignTex = trackTex(createBaySignTexture(), true);
+  const nightSkyTex = trackTex(createNightSkyTexture(), true);
   const auroraTex = trackTex(createAuroraRibbonTexture());
-  const frostTex = trackTex(createFrostedPaneTexture());
+  const frostTex = trackTex(createFrostedPaneTexture(), true);
   const snowTex = trackTex(createSoftParticleTexture("rgba(245, 251, 255, 0.95)", "rgba(210, 232, 252, 0.45)"));
   const sparkleTex = trackTex(createSoftParticleTexture("rgba(255, 245, 200, 1)", "rgba(255, 176, 68, 0.62)"));
 
@@ -468,7 +714,16 @@ export function mountScene(
   const darkTimberMat = trackMat(new THREE.MeshStandardMaterial({ color: "#1c120d", roughness: 0.62, metalness: 0.05 }));
   const wainscotMat = trackMat(new THREE.MeshStandardMaterial({ map: wainscotTex, roughness: 0.72, metalness: 0.05 }));
   const brickMat = trackMat(new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.88, metalness: 0.02 }));
-  const stoneHearthMat = trackMat(new THREE.MeshStandardMaterial({ color: "#3b3a38", roughness: 0.84, metalness: 0.06 }));
+  const stoneHearthMat = trackMat(new THREE.MeshStandardMaterial({ map: carvedStoneTex, color: "#9c9488", roughness: 0.82, metalness: 0.04 }));
+  const stoneTrimMat = trackMat(new THREE.MeshStandardMaterial({ map: carvedStoneTex, color: "#847c70", roughness: 0.86, metalness: 0.05 }));
+  const firebrickMat = trackMat(new THREE.MeshStandardMaterial({ map: firebrickTex, roughness: 0.94, metalness: 0.02 }));
+  const charredBarkMat = trackMat(new THREE.MeshStandardMaterial({
+    map: charredBarkTex,
+    roughness: 0.92,
+    metalness: 0.03,
+    emissive: new THREE.Color("#7a2104"),
+    emissiveIntensity: 0.24,
+  }));
   const brassMat = trackMat(new THREE.MeshStandardMaterial({ color: "#d8a852", roughness: 0.24, metalness: 0.86 }));
   const darkBrassMat = trackMat(new THREE.MeshStandardMaterial({ color: "#8c6930", roughness: 0.36, metalness: 0.78 }));
   const castIronMat = trackMat(new THREE.MeshStandardMaterial({ color: "#232a2d", roughness: 0.56, metalness: 0.62 }));
@@ -667,87 +922,618 @@ export function mountScene(
   addBox(scene, 19.0, 0.055, 0.24, 0.4, 0.72, wallZ + 0.04, darkBrassMat);
 
   // =========================================================================
-  // RAISED GLOWING BRICK HEARTH FIREPLACE (Left Workshop Wall, clickable!)
+  // VICTORIAN CARVED-STONE & BRICK HEARTH FIREPLACE (Left Workshop Wall, clickable!)
   // =========================================================================
   const hearthGroup = new THREE.Group();
   hearthGroup.position.set(-4.35, -2.14, -1.52);
   hearthGroup.rotation.y = 0.26;
   scene.add(hearthGroup);
 
-  // Brick chimney breast & raised colonial workshop hearth plinth
-  addBox(hearthGroup, 2.25, 6.8, 0.96, 0, 3.4, 0, brickMat, true, true);
-  addBox(hearthGroup, 2.48, 2.18, 1.38, 0, 1.09, 0.24, brickMat, true, true);
-  // Stone raised hearth slab right at workbench height so the fire glows in full view!
-  addBox(hearthGroup, 2.60, 0.14, 1.50, 0, 2.24, 0.28, stoneHearthMat, true, true);
-  // Dark recessed firebox opening framed right beside the workbench
-  addBox(
-    hearthGroup,
-    1.32,
-    1.28,
-    0.48,
-    0,
-    2.94,
-    0.34,
-    trackMat(new THREE.MeshStandardMaterial({ color: "#120907", roughness: 0.96 })),
-  );
-  // Dark-walnut mantel shelf + brass molding above the firebox
-  addBox(hearthGroup, 2.58, 0.16, 1.24, 0, 3.82, 0.18, walnutMat, true, true);
-  addBox(hearthGroup, 2.62, 0.035, 1.27, 0, 3.91, 0.18, brassMat);
+  // 1. Split Brick Chimney Breast (creating a true 3D recessed masonry firebox cavity)
+  addBox(hearthGroup, 2.26, 6.8, 0.64, 0, 3.4, -0.16, brickMat, true, true);
+  addBox(hearthGroup, 2.48, 2.16, 1.38, 0, 1.08, 0.24, brickMat, true, true);
+  // Left & right brick piers flanking the recessed firebox opening
+  addBox(hearthGroup, 0.46, 1.56, 0.38, -0.90, 3.00, 0.32, brickMat, true, true);
+  addBox(hearthGroup, 0.46, 1.56, 0.38, 0.90, 3.00, 0.32, brickMat, true, true);
+  // Upper brick chimney breast above the walnut mantel
+  addBox(hearthGroup, 2.26, 3.06, 0.96, 0, 5.27, 0.02, brickMat, true, true);
 
-  // Glowing ember bed + charred timber logs
-  const emberMat = trackMat(new THREE.MeshStandardMaterial({
-    color: "#3b1208",
-    emissive: new THREE.Color("#ff4d0f"),
-    emissiveIntensity: 2.3,
+  // Beveled carved-stone hearth skirt + thick raised limestone hearth slab
+  addRoundedBox(hearthGroup, 2.54, 0.07, 1.46, 0.02, 0, 2.145, 0.27, stoneTrimMat, false, true);
+  addRoundedBox(hearthGroup, 2.66, 0.15, 1.56, 0.036, 0, 2.24, 0.30, stoneHearthMat, true, true);
+
+  // 2. Deep Recessed Soot-Darkened Firebrick Interior + Cast-Iron Arched Fireback
+  const fireboxBack = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.18, 1.24)), firebrickMat);
+  fireboxBack.position.set(0, 2.93, 0.205);
+  fireboxBack.rotation.x = 0.06;
+  fireboxBack.receiveShadow = true;
+  hearthGroup.add(fireboxBack);
+
+  const cheekGeo = trackGeo(new THREE.PlaneGeometry(0.60, 1.24));
+  for (const side of [-1, 1] as const) {
+    const cheek = new THREE.Mesh(cheekGeo, firebrickMat);
+    cheek.position.set(side * 0.59, 2.93, 0.46);
+    cheek.rotation.y = -side * (Math.PI / 2 - 0.26);
+    cheek.receiveShadow = true;
+    hearthGroup.add(cheek);
+  }
+
+  // Dark soot-lined hearth floor stone & sloped flue throat ceiling
+  const sootMat = trackMat(new THREE.MeshStandardMaterial({ color: "#15100e", roughness: 0.97, metalness: 0.02 }));
+  addBox(hearthGroup, 1.32, 0.02, 0.62, 0, 2.32, 0.46, sootMat, false, true);
+  const flueCeiling = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.32, 0.62)), sootMat);
+  flueCeiling.rotation.x = Math.PI / 2 + 0.14;
+  flueCeiling.position.set(0, 3.50, 0.46);
+  hearthGroup.add(flueCeiling);
+
+  // Decorative cast-iron arched fireback relief plate centered on the rear firebrick wall
+  const firebackShape = new THREE.Shape();
+  firebackShape.moveTo(-0.34, 0);
+  firebackShape.lineTo(0.34, 0);
+  firebackShape.lineTo(0.34, 0.54);
+  firebackShape.absarc(0, 0.54, 0.34, 0, Math.PI, false);
+  firebackShape.closePath();
+  const firebackGeo = trackGeo(
+    new THREE.ExtrudeGeometry(firebackShape, { depth: 0.028, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2 }),
+  );
+  const firebackPlate = new THREE.Mesh(firebackGeo, castIronMat);
+  firebackPlate.position.set(0, 2.34, 0.215);
+  firebackPlate.rotation.x = 0.06;
+  hearthGroup.add(firebackPlate);
+  // Subtle bronze relief medallion on the fireback catching warm glow
+  const firebackCrest = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.11, 0.014, 8, 20)), darkBrassMat);
+  firebackCrest.position.set(0, 2.90, 0.265);
+  hearthGroup.add(firebackCrest);
+
+  // 3. Sculpted Carved-Stone Fireplace Surround: Jamb Pilasters, Beveled Lintel & Central Keystone
+  for (const side of [-1, 1] as const) {
+    const px = side * 0.76;
+    // Stepped stone plinth foot
+    addRoundedBox(hearthGroup, 0.34, 0.16, 0.34, 0.024, px, 2.39, 0.62, stoneTrimMat, true, true);
+    addRoundedBox(hearthGroup, 0.30, 0.05, 0.31, 0.014, px, 2.49, 0.62, stoneHearthMat, false, true);
+    // Main carved stone pilaster shaft
+    addRoundedBox(hearthGroup, 0.28, 0.96, 0.28, 0.024, px, 2.98, 0.62, stoneHearthMat, true, true);
+    // Recessed decorative vertical stone reveal on pilaster face
+    addRoundedBox(hearthGroup, 0.12, 0.78, 0.032, 0.01, px, 2.98, 0.755, stoneTrimMat, false, true);
+    // Stepped stone pilaster capital
+    addRoundedBox(hearthGroup, 0.33, 0.09, 0.33, 0.02, px, 3.49, 0.63, stoneTrimMat, true, true);
+  }
+
+  // Beveled carved stone lintel spanning the firebox + inner soffit trim
+  addRoundedBox(hearthGroup, 1.92, 0.21, 0.31, 0.028, 0, 3.60, 0.63, stoneHearthMat, true, true);
+  addRoundedBox(hearthGroup, 1.32, 0.055, 0.24, 0.014, 0, 3.485, 0.64, stoneTrimMat, false, true);
+
+  // Raised sculpted central trapezoidal stone keystone proud on the lintel
+  const keystoneShape = new THREE.Shape();
+  keystoneShape.moveTo(-0.085, -0.145);
+  keystoneShape.lineTo(0.085, -0.145);
+  keystoneShape.lineTo(0.135, 0.145);
+  keystoneShape.lineTo(-0.135, 0.145);
+  keystoneShape.closePath();
+  const keystoneGeo = trackGeo(
+    new THREE.ExtrudeGeometry(keystoneShape, {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.014,
+      bevelSegments: 3,
+    }),
+  );
+  const keystoneMesh = new THREE.Mesh(keystoneGeo, stoneHearthMat);
+  keystoneMesh.position.set(0, 3.60, 0.755);
+  keystoneMesh.castShadow = true;
+  keystoneMesh.receiveShadow = true;
+  hearthGroup.add(keystoneMesh);
+
+  // 4. Routed Walnut Mantel Shelf + Carved S-Scroll Corbel Brackets + Antique Brass Trim
+  addRoundedBox(hearthGroup, 2.38, 0.09, 0.76, 0.022, 0, 3.745, 0.43, walnutMat, true, true);
+  addRoundedBox(hearthGroup, 2.66, 0.14, 0.90, 0.034, 0, 3.85, 0.46, walnutMat, true, true);
+  addRoundedBox(hearthGroup, 2.68, 0.026, 0.028, 0.008, 0, 3.912, 0.912, brassMat);
+  addRoundedBox(hearthGroup, 2.42, 0.022, 0.024, 0.006, 0, 3.715, 0.815, darkBrassMat);
+
+  // Carved walnut S-scroll corbel brackets supporting left & right underside of the mantel
+  const corbelShape = new THREE.Shape();
+  corbelShape.moveTo(0, 0.28);
+  corbelShape.lineTo(0.28, 0.28);
+  corbelShape.bezierCurveTo(0.28, 0.14, 0.14, 0.12, 0.12, 0.02);
+  corbelShape.bezierCurveTo(0.10, -0.09, 0.16, -0.16, 0.05, -0.22);
+  corbelShape.lineTo(0, -0.22);
+  corbelShape.closePath();
+  const corbelGeo = trackGeo(
+    new THREE.ExtrudeGeometry(corbelShape, {
+      depth: 0.13,
+      bevelEnabled: true,
+      bevelThickness: 0.014,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    }),
+  );
+  corbelGeo.rotateY(-Math.PI / 2);
+  for (const cx of [-0.94, 0.94]) {
+    const corbel = new THREE.Mesh(corbelGeo, walnutMat);
+    corbel.position.set(cx + 0.065, 3.49, 0.56);
+    corbel.castShadow = true;
+    corbel.receiveShadow = true;
+    hearthGroup.add(corbel);
+  }
+
+  // Sleek low open antique-brass hearth fender curb along the front stone lip
+  const fenderY = 2.365;
+  const fenderZ = 0.98;
+  for (const side of [-1, 1] as const) {
+    // Corner post + turned brass ball finial
+    const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.026, 0.12, 12)), darkBrassMat);
+    post.position.set(side * 0.92, fenderY, fenderZ);
+    hearthGroup.add(post);
+    const finial = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.036, 12, 12)), brassMat);
+    finial.position.set(side * 0.92, fenderY + 0.075, fenderZ);
+    hearthGroup.add(finial);
+    // Side return rail back to the stone pilasters
+    const sideRail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.30, 10)), brassMat);
+    sideRail.rotation.x = Math.PI / 2;
+    sideRail.position.set(side * 0.92, fenderY + 0.02, fenderZ - 0.15);
+    hearthGroup.add(sideRail);
+  }
+  const frontFenderBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 1.84, 12)), brassMat);
+  frontFenderBar.rotation.z = Math.PI / 2;
+  frontFenderBar.position.set(0, fenderY + 0.015, fenderZ);
+  hearthGroup.add(frontFenderBar);
+
+  // 5. Black Cast-Iron Curved Fire Grate Basket + Pair of Turned Brass Finial Andirons
+  const grateGroup = new THREE.Group();
+  grateGroup.position.set(0, 2.32, 0.50);
+  hearthGroup.add(grateGroup);
+
+  const grateFootGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.028, 0.08, 10));
+  for (const gx of [-0.42, 0.42]) {
+    for (const gz of [-0.15, 0.14]) {
+      const foot = new THREE.Mesh(grateFootGeo, castIronMat);
+      foot.position.set(gx, 0.04, gz);
+      grateGroup.add(foot);
+    }
+  }
+  const grateBarGeo = trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.88, 10));
+  grateBarGeo.rotateZ(Math.PI / 2);
+  for (let b = 0; b < 5; b++) {
+    const bar = new THREE.Mesh(grateBarGeo, castIronMat);
+    bar.position.set(0, 0.08, -0.15 + b * 0.072);
+    grateGroup.add(bar);
+  }
+  // Curved upward cast-iron front basket ribs cradling the split logs
+  const ribCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.08, -0.16),
+    new THREE.Vector3(0, 0.075, 0.08),
+    new THREE.Vector3(0, 0.13, 0.18),
+    new THREE.Vector3(0, 0.25, 0.22),
+  ]);
+  const ribGeo = trackGeo(new THREE.TubeGeometry(ribCurve, 14, 0.012, 8, false));
+  for (let r = 0; r < 6; r++) {
+    const rx = THREE.MathUtils.lerp(-0.39, 0.39, r / 5);
+    const rib = new THREE.Mesh(ribGeo, castIronMat);
+    rib.position.x = rx;
+    grateGroup.add(rib);
+  }
+  const frontGrateRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.86, 10)), castIronMat);
+  frontGrateRim.rotation.z = Math.PI / 2;
+  frontGrateRim.position.set(0, 0.23, 0.215);
+  grateGroup.add(frontGrateRim);
+
+  // Pair of Turned LatheGeometry Antique-Brass Finial Andirons flanking the fire grate
+  const andironProfile = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.042, 0.0),
+    new THREE.Vector2(0.048, 0.025),
+    new THREE.Vector2(0.030, 0.055),
+    new THREE.Vector2(0.024, 0.13),
+    new THREE.Vector2(0.044, 0.18),
+    new THREE.Vector2(0.036, 0.23),
+    new THREE.Vector2(0.020, 0.28),
+    new THREE.Vector2(0.032, 0.33),
+    new THREE.Vector2(0.018, 0.365),
+    new THREE.Vector2(0.052, 0.42),
+    new THREE.Vector2(0.050, 0.475),
+    new THREE.Vector2(0.018, 0.515),
+    new THREE.Vector2(0.022, 0.54),
+    new THREE.Vector2(0.001, 0.56),
+  ];
+  const andironLatheGeo = trackGeo(new THREE.LatheGeometry(andironProfile, 22));
+  const clawArchCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.085, 0.01, 0.02),
+    new THREE.Vector3(-0.045, 0.07, 0.0),
+    new THREE.Vector3(0.0, 0.09, 0.0),
+    new THREE.Vector3(0.045, 0.07, 0.0),
+    new THREE.Vector3(0.085, 0.01, 0.02),
+  ]);
+  const clawArchGeo = trackGeo(new THREE.TubeGeometry(clawArchCurve, 16, 0.014, 8, false));
+  for (const side of [-1, 1] as const) {
+    const andiron = new THREE.Group();
+    andiron.position.set(side * 0.49, 2.32, 0.74);
+    const feet = new THREE.Mesh(clawArchGeo, castIronMat);
+    andiron.add(feet);
+    const billet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.032, 0.44)), castIronMat);
+    billet.position.set(0, 0.075, -0.22);
+    andiron.add(billet);
+    const column = new THREE.Mesh(andironLatheGeo, brassMat);
+    column.position.y = 0.07;
+    column.castShadow = true;
+    andiron.add(column);
+    hearthGroup.add(andiron);
+  }
+
+  // 6. Mounded Ash Bed + 22 Irregular Jittered Glowing Charcoal Chunks + 5 Rugged Split Logs
+  const ashGeo = trackGeo(new THREE.IcosahedronGeometry(0.45, 2));
+  jitterGeometry(ashGeo, 0.14, 3.7);
+  const ashBed = new THREE.Mesh(ashGeo, sootMat);
+  ashBed.scale.set(1.12, 0.22, 0.62);
+  ashBed.position.set(0, 2.35, 0.49);
+  hearthGroup.add(ashBed);
+
+  const emberCoreMat = trackMat(new THREE.MeshStandardMaterial({
+    color: "#3d1208",
+    emissive: new THREE.Color("#ff8e24"),
+    emissiveIntensity: 2.35,
+    roughness: 0.85,
+  }));
+  const emberMidMat = trackMat(new THREE.MeshStandardMaterial({
+    color: "#2b0d06",
+    emissive: new THREE.Color("#ff4c0c"),
+    emissiveIntensity: 1.95,
     roughness: 0.9,
   }));
-  const emberBed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.08, 0.14, 0.46)), emberMat);
-  emberBed.position.set(0, 2.38, 0.46);
-  hearthGroup.add(emberBed);
+  const emberDeepMat = trackMat(new THREE.MeshStandardMaterial({
+    color: "#200b07",
+    emissive: new THREE.Color("#b81e06"),
+    emissiveIntensity: 1.35,
+    roughness: 0.94,
+  }));
+  const emberMats = [emberCoreMat, emberMidMat, emberDeepMat];
 
-  for (const [lx, lz, rot] of [[-0.14, 0.48, 0.25], [0.16, 0.50, -0.32], [0.0, 0.44, 0.06]] as const) {
-    const log = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.095, 0.80, 10)), darkTimberMat);
-    log.rotation.z = Math.PI / 2 + rot * 0.25;
-    log.rotation.y = rot;
-    log.position.set(lx, 2.48, lz);
-    hearthGroup.add(log);
+  const coalBaseGeo = trackGeo(new THREE.IcosahedronGeometry(0.068, 1));
+  jitterGeometry(coalBaseGeo, 0.26, 8.3);
+  for (let c = 0; c < 22; c++) {
+    const angle = (c / 22) * Math.PI * 2 + (c % 3) * 0.45;
+    const radial = c < 7 ? 0.12 + (c % 3) * 0.05 : 0.24 + (c % 4) * 0.055;
+    const cx = Math.cos(angle) * radial * 1.18;
+    const cz = 0.50 + Math.sin(angle) * radial * 0.52;
+    const cy = 2.38 + (c < 9 ? 0.045 : 0.018) + (c % 3) * 0.012;
+    const coal = new THREE.Mesh(coalBaseGeo, emberMats[c % 3]);
+    coal.scale.set(0.82 + (c % 4) * 0.22, 0.55 + (c % 3) * 0.18, 0.78 + (c % 5) * 0.16);
+    coal.rotation.set(c * 0.7, c * 1.3, c * 0.5);
+    coal.position.set(cx, cy, cz);
+    hearthGroup.add(coal);
   }
 
-  // Animated crackling hearth flames burning warmly at eye level!
-  const hearthFlames: THREE.Mesh[] = [];
-  const hearthFlameOuterMat = trackMat(new THREE.MeshBasicMaterial({ color: "#ff7e26" }));
-  const hearthFlameInnerMat = trackMat(new THREE.MeshBasicMaterial({ color: "#ffe184" }));
-  for (const [fx, fh, fr, inner] of [
-    [-0.24, 0.54, 0.16, false],
-    [0.02, 0.76, 0.21, false],
-    [0.24, 0.50, 0.15, false],
-    [-0.08, 0.44, 0.11, true],
-    [0.10, 0.40, 0.10, true],
-  ] as const) {
-    const f = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(fr, fh, 8)),
-      inner ? hearthFlameInnerMat : hearthFlameOuterMat,
-    );
-    f.position.set(fx, 2.52 + fh / 2, 0.50);
-    hearthGroup.add(f);
-    hearthFlames.push(f);
+  // 5 rugged bark-textured charred split firewood logs stacked in a natural crisscrossed pyramid
+  const logSpecs: Array<{ len: number; rTop: number; rBot: number; pos: [number, number, number]; rot: [number, number, number]; seed: number }> = [
+    { len: 0.76, rTop: 0.072, rBot: 0.084, pos: [-0.06, 2.47, 0.46], rot: [0.06, 0.16, Math.PI / 2 - 0.06], seed: 1.4 },
+    { len: 0.72, rTop: 0.068, rBot: 0.078, pos: [0.08, 2.48, 0.58], rot: [-0.05, -0.22, Math.PI / 2 + 0.08], seed: 2.9 },
+    { len: 0.66, rTop: 0.060, rBot: 0.070, pos: [-0.14, 2.57, 0.53], rot: [0.22, 0.42, Math.PI / 2 - 0.34], seed: 4.3 },
+    { len: 0.64, rTop: 0.058, rBot: 0.068, pos: [0.15, 2.58, 0.50], rot: [-0.18, -0.46, Math.PI / 2 + 0.36], seed: 5.7 },
+    { len: 0.56, rTop: 0.050, rBot: 0.058, pos: [0.01, 2.65, 0.49], rot: [0.14, 0.12, Math.PI / 2 - 0.18], seed: 7.1 },
+  ];
+  for (const spec of logSpecs) {
+    const logGeo = trackGeo(new THREE.CylinderGeometry(spec.rTop, spec.rBot, spec.len, 12, 5));
+    jitterGeometry(logGeo, 0.11, spec.seed);
+    const logMesh = new THREE.Mesh(logGeo, charredBarkMat);
+    logMesh.position.set(...spec.pos);
+    logMesh.rotation.set(...spec.rot);
+    logMesh.castShadow = true;
+    logMesh.receiveShadow = true;
+    hearthGroup.add(logMesh);
   }
 
-  // Brass fire screen border & mantel pine trim
-  for (const fx of [-0.68, 0.68]) {
-    addBox(hearthGroup, 0.06, 1.32, 0.06, fx, 2.96, 0.58, brassMat);
+  // Dedicated warm inner firebox point light illuminating firebrick cheeks, grate, andirons & keystone
+  const fireboxLight = new THREE.PointLight("#ff7420", 5.2, 3.2, 1.55);
+  fireboxLight.position.set(0, 2.76, 0.54);
+  hearthGroup.add(fireboxLight);
+
+  // 7. Volumetric Layered Animated Fire (soft painted additive flame sprites — zero hard cones!)
+  interface HearthFlameLayer {
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    baseX: number;
+    baseY: number;
+    baseW: number;
+    baseH: number;
+    baseOpacity: number;
+    phase: number;
+    speed: number;
+    swayAmp: number;
   }
-  // Ruffled spruce mantel trim: jittered organic tufts, no cone primitives
-  const mantelTuftGeo = trackGeo(new THREE.IcosahedronGeometry(0.115, 1));
-  jitterGeometry(mantelTuftGeo, 0.22, 9.1);
-  for (let m = 0; m < 13; m++) {
-    const mx = THREE.MathUtils.lerp(-1.12, 1.12, m / 12);
-    const tuft = new THREE.Mesh(mantelTuftGeo, m % 2 === 0 ? pineNeedleMat : pineLightMat);
-    tuft.scale.set(1.15, 0.62, 0.9);
-    tuft.position.set(mx, 4.00, 0.68);
-    tuft.rotation.set(0.55, m * 0.8, 0.75);
+  const hearthFlameLayers: HearthFlameLayer[] = [];
+
+  // Broad warm inner-firebox enveloping glow halo behind the logs
+  const hearthGlowMat = trackMat(new THREE.SpriteMaterial({
+    map: sparkleTex,
+    color: "#ff6e1c",
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  const hearthGlowSprite = new THREE.Sprite(hearthGlowMat);
+  hearthGlowSprite.position.set(0, 2.82, 0.44);
+  hearthGlowSprite.scale.set(1.22, 0.98, 1);
+  hearthGroup.add(hearthGlowSprite);
+
+  const flameSpecs: Array<{
+    x: number; y: number; z: number; w: number; h: number;
+    color: string; opacity: number; phase: number; speed: number; sway: number;
+  }> = [
+    // Outer translucent amber-orange flame tongues
+    { x: -0.25, y: 2.76, z: 0.48, w: 0.36, h: 0.62, color: "#ff721c", opacity: 0.72, phase: 0.4, speed: 6.4, sway: 0.026 },
+    { x: 0.25, y: 2.75, z: 0.49, w: 0.34, h: 0.58, color: "#ff7820", opacity: 0.70, phase: 2.1, speed: 6.8, sway: 0.025 },
+    { x: -0.11, y: 2.84, z: 0.50, w: 0.42, h: 0.78, color: "#ff8c26", opacity: 0.78, phase: 1.2, speed: 5.9, sway: 0.032 },
+    { x: 0.12, y: 2.82, z: 0.51, w: 0.40, h: 0.74, color: "#ff8624", opacity: 0.76, phase: 3.6, speed: 6.2, sway: 0.030 },
+    { x: 0.0, y: 2.91, z: 0.48, w: 0.46, h: 0.90, color: "#ff9830", opacity: 0.80, phase: 4.8, speed: 5.5, sway: 0.036 },
+    { x: 0.02, y: 3.04, z: 0.46, w: 0.30, h: 0.62, color: "#ff6214", opacity: 0.52, phase: 5.7, speed: 7.4, sway: 0.042 },
+    // Luminous golden-white incandescent inner flame cores nestled between logs
+    { x: -0.15, y: 2.67, z: 0.54, w: 0.24, h: 0.42, color: "#ffe18c", opacity: 0.86, phase: 0.9, speed: 7.6, sway: 0.016 },
+    { x: 0.01, y: 2.72, z: 0.56, w: 0.30, h: 0.52, color: "#fff0b8", opacity: 0.92, phase: 2.8, speed: 7.1, sway: 0.018 },
+    { x: 0.15, y: 2.66, z: 0.55, w: 0.24, h: 0.40, color: "#ffe086", opacity: 0.84, phase: 4.3, speed: 7.9, sway: 0.016 },
+  ];
+  for (const fs of flameSpecs) {
+    const fMat = trackMat(new THREE.SpriteMaterial({
+      map: flameTex,
+      color: fs.color,
+      transparent: true,
+      opacity: fs.opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    const sp = new THREE.Sprite(fMat);
+    sp.position.set(fs.x, fs.y, fs.z);
+    sp.scale.set(fs.w, fs.h, 1);
+    hearthGroup.add(sp);
+    hearthFlameLayers.push({
+      sprite: sp,
+      mat: fMat,
+      baseX: fs.x,
+      baseY: fs.y,
+      baseW: fs.w,
+      baseH: fs.h,
+      baseOpacity: fs.opacity,
+      phase: fs.phase,
+      speed: fs.speed,
+      swayAmp: fs.sway,
+    });
+  }
+
+  // 8. 20 Continuous Rising Glowing Fireplace Sparks / Embers Drifting into the Flue
+  const hearthSparkCount = 20;
+  const hearthSparkPos = new Float32Array(hearthSparkCount * 3);
+  const hearthSparkCol = new Float32Array(hearthSparkCount * 3);
+  const hearthSparkPhase = new Float32Array(hearthSparkCount);
+  const hearthSparkSpeed = new Float32Array(hearthSparkCount);
+  const hearthSparkBaseX = new Float32Array(hearthSparkCount);
+  const hearthSparkBaseZ = new Float32Array(hearthSparkCount);
+  for (let i = 0; i < hearthSparkCount; i++) {
+    const frac = i / hearthSparkCount;
+    hearthSparkBaseX[i] = -0.32 + (((Math.sin(i * 47.3) * 43758.5) % 1) + 1) % 1 * 0.64;
+    hearthSparkBaseZ[i] = 0.40 + (((Math.cos(i * 23.1) * 19341.1) % 1) + 1) % 1 * 0.20;
+    hearthSparkPhase[i] = frac;
+    hearthSparkSpeed[i] = 0.34 + (i % 5) * 0.075;
+    hearthSparkPos[i * 3] = hearthSparkBaseX[i];
+    hearthSparkPos[i * 3 + 1] = 2.54 + frac * 0.94;
+    hearthSparkPos[i * 3 + 2] = hearthSparkBaseZ[i];
+    hearthSparkCol[i * 3] = 1.0;
+    hearthSparkCol[i * 3 + 1] = 0.84 - frac * 0.46;
+    hearthSparkCol[i * 3 + 2] = 0.42 - frac * 0.34;
+  }
+  const hearthSparkGeo = trackGeo(new THREE.BufferGeometry());
+  hearthSparkGeo.setAttribute("position", new THREE.BufferAttribute(hearthSparkPos, 3));
+  hearthSparkGeo.setAttribute("color", new THREE.BufferAttribute(hearthSparkCol, 3));
+  const hearthSparkMat = trackMat(new THREE.PointsMaterial({
+    map: sparkleTex,
+    size: 0.115,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  const hearthSparkPoints = new THREE.Points(hearthSparkGeo, hearthSparkMat);
+  hearthGroup.add(hearthSparkPoints);
+
+  // 9. Lush Draped Mantel Pine-and-Holly Garland + Micro-Lights + Brass Candlesticks + Crimson Stocking
+  const mantelTuftGeo = trackGeo(new THREE.IcosahedronGeometry(0.095, 1));
+  jitterGeometry(mantelTuftGeo, 0.24, 9.1);
+  const mantelBerryGeo = trackGeo(new THREE.SphereGeometry(0.022, 10, 10));
+  const mantelBulbGeo = trackGeo(new THREE.SphereGeometry(0.022, 10, 10));
+  const mantelBulbMat = trackMat(new THREE.MeshStandardMaterial({
+    color: "#fff4cf",
+    emissive: new THREE.Color("#ffc35c"),
+    emissiveIntensity: 2.35,
+    roughness: 0.18,
+  }));
+  const mantelConeGeo = trackGeo(new THREE.LatheGeometry([
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.015, 0.005),
+    new THREE.Vector2(0.036, 0.028),
+    new THREE.Vector2(0.044, 0.064),
+    new THREE.Vector2(0.034, 0.105),
+    new THREE.Vector2(0.001, 0.148),
+  ], 12));
+  jitterGeometry(mantelConeGeo, 0.09, 5.1);
+
+  const mantelSwagCount = 44;
+  for (let m = 0; m < mantelSwagCount; m++) {
+    const u = m / (mantelSwagCount - 1);
+    const mx = THREE.MathUtils.lerp(-1.18, 1.18, u);
+    // Double-catenary swag draping slightly along the walnut mantel lip
+    const swagDip = Math.abs(Math.sin(u * Math.PI * 2)) * 0.075 + Math.sin(u * Math.PI) * 0.03;
+    const my = 3.935 - swagDip;
+    const mz = 0.84 + Math.sin(m * 1.9) * 0.04;
+
+    const tuft = new THREE.Mesh(mantelTuftGeo, m % 3 === 0 ? pineLightMat : pineNeedleMat);
+    tuft.scale.set(1.25 + (m % 3) * 0.14, 0.56, 0.92 + (m % 4) * 0.08);
+    tuft.position.set(mx, my, mz);
+    tuft.rotation.set(0.45 + (m % 3) * 0.14, m * 0.85, (m % 2 === 0 ? 1 : -1) * 0.65);
     hearthGroup.add(tuft);
+
+    // Occasional snow-dusted pine tips
+    if (m % 7 === 3) {
+      const tipSnow = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.028, 8, 8)), snowCapMat);
+      tipSnow.scale.set(1.3, 0.45, 0.85);
+      tipSnow.position.set(mx, my + 0.035, mz + 0.055);
+      hearthGroup.add(tipSnow);
+    }
+    // Clustered crimson holly berries
+    if (m % 5 === 2) {
+      for (const [bx, by] of [[-0.02, 0.0], [0.02, -0.015]] as const) {
+        const berry = new THREE.Mesh(mantelBerryGeo, hollyBerryMat);
+        berry.position.set(mx + bx, my - 0.018 + by, mz + 0.082);
+        hearthGroup.add(berry);
+      }
+    }
+    // 9 warm golden twinkling fairy micro-lights matching the overhead beam garland
+    if (m % 5 === 1) {
+      const bulb = new THREE.Mesh(mantelBulbGeo, mantelBulbMat);
+      bulb.position.set(mx, my - 0.038, mz + 0.085);
+      hearthGroup.add(bulb);
+      const bulbHalo = new THREE.Sprite(trackMat(new THREE.SpriteMaterial({
+        map: sparkleTex,
+        color: "#ffd178",
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })));
+      bulbHalo.position.set(mx, my - 0.038, mz + 0.10);
+      bulbHalo.scale.set(0.20, 0.20, 1);
+      hearthGroup.add(bulbHalo);
+    }
+    // Petite pinecones nestled into the garland
+    if (m === 10 || m === 22 || m === 34) {
+      const pCone = new THREE.Mesh(mantelConeGeo, pineconeMat);
+      pCone.rotation.x = Math.PI + 0.25;
+      pCone.position.set(mx, my - 0.02, mz + 0.075);
+      hearthGroup.add(pCone);
+    }
   }
+
+  // Pair of Turned Brass Candlesticks with Cream Wax Tapers & Soft Volumetric Teardrop Flames
+  const candlestickProfile = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.095, 0.0),
+    new THREE.Vector2(0.098, 0.016),
+    new THREE.Vector2(0.068, 0.034),
+    new THREE.Vector2(0.032, 0.062),
+    new THREE.Vector2(0.022, 0.135),
+    new THREE.Vector2(0.038, 0.165),
+    new THREE.Vector2(0.020, 0.195),
+    new THREE.Vector2(0.056, 0.228),
+    new THREE.Vector2(0.052, 0.244),
+    new THREE.Vector2(0.032, 0.242),
+    new THREE.Vector2(0.001, 0.232),
+  ];
+  const candlestickGeo = trackGeo(new THREE.LatheGeometry(candlestickProfile, 22));
+  const mantelWaxMat = trackMat(new THREE.MeshStandardMaterial({ color: "#f6ebd4", roughness: 0.58 }));
+  const mantelCandleFlames: Array<{ sprite: THREE.Sprite; halo: THREE.Sprite; baseH: number; phase: number }> = [];
+
+  for (const [cx, taperH, phase] of [[-0.96, 0.28, 0.5], [0.96, 0.23, 2.6]] as const) {
+    const holder = new THREE.Mesh(candlestickGeo, brassMat);
+    holder.position.set(cx, 3.92, 0.62);
+    holder.castShadow = true;
+    hearthGroup.add(holder);
+
+    const taper = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.030, taperH, 14)), mantelWaxMat);
+    taper.position.set(cx, 4.155 + taperH / 2, 0.62);
+    hearthGroup.add(taper);
+
+    const wick = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.004, 0.004, 0.022, 6)), darkTimberMat);
+    wick.position.set(cx, 4.155 + taperH + 0.009, 0.62);
+    hearthGroup.add(wick);
+
+    const fSprite = new THREE.Sprite(trackMat(new THREE.SpriteMaterial({
+      map: candleFlameTex,
+      color: "#ffeaad",
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })));
+    fSprite.position.set(cx, 4.155 + taperH + 0.062, 0.62);
+    fSprite.scale.set(0.095, 0.165, 1);
+    hearthGroup.add(fSprite);
+
+    const fHalo = new THREE.Sprite(trackMat(new THREE.SpriteMaterial({
+      map: sparkleTex,
+      color: "#ffbe5e",
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })));
+    fHalo.position.set(cx, 4.155 + taperH + 0.055, 0.62);
+    fHalo.scale.set(0.36, 0.36, 1);
+    hearthGroup.add(fHalo);
+    mantelCandleFlames.push({ sprite: fSprite, halo: fHalo, baseH: 0.165, phase });
+  }
+
+  // Festive Sculpted Crimson Wool Stocking with Cream Knitted Cuff hanging from a brass hook
+  const stockingGroup = new THREE.Group();
+  stockingGroup.position.set(0.75, 3.85, 0.905);
+  stockingGroup.rotation.z = -0.06;
+  hearthGroup.add(stockingGroup);
+
+  const stockingWoolMat = trackMat(new THREE.MeshStandardMaterial({ color: "#9c1b2c", roughness: 0.88, metalness: 0.02 }));
+  const stockingCuffMat = trackMat(new THREE.MeshStandardMaterial({ color: "#f3e7ce", roughness: 0.92, metalness: 0.01 }));
+
+  // Brass mantel hook gripping the shelf edge
+  const hookCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.07, -0.05),
+    new THREE.Vector3(0, 0.075, 0.02),
+    new THREE.Vector3(0, 0.02, 0.032),
+    new THREE.Vector3(0, -0.035, 0.012),
+    new THREE.Vector3(0, -0.025, 0.042),
+  ]);
+  stockingGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hookCurve, 14, 0.009, 8, false)), brassMat));
+
+  // Hanging red ribbon loop
+  const hangLoop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.028, 0.007, 8, 16)), crimsonRibbonMat);
+  hangLoop.position.set(-0.04, -0.04, 0.015);
+  stockingGroup.add(hangLoop);
+
+  // Plush cream knitted cuff with ribbed trim
+  const cuffGeo = trackGeo(new THREE.CylinderGeometry(0.095, 0.090, 0.135, 18, 3));
+  jitterGeometry(cuffGeo, 0.045, 2.2);
+  const cuff = new THREE.Mesh(cuffGeo, stockingCuffMat);
+  cuff.scale.set(1.08, 1.0, 0.72);
+  cuff.position.set(0, -0.115, 0.01);
+  cuff.castShadow = true;
+  stockingGroup.add(cuff);
+  const cuffRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.092, 0.016, 8, 18)), stockingCuffMat);
+  cuffRim.rotation.x = Math.PI / 2;
+  cuffRim.scale.set(1.08, 0.72, 1);
+  cuffRim.position.set(0, -0.18, 0.01);
+  stockingGroup.add(cuffRim);
+
+  // Sculpted curved crimson stocking leg & rounded upturned foot
+  const stockingCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.0, -0.16, 0.01),
+    new THREE.Vector3(0.005, -0.34, 0.014),
+    new THREE.Vector3(0.025, -0.49, 0.018),
+    new THREE.Vector3(0.11, -0.56, 0.022),
+    new THREE.Vector3(0.21, -0.54, 0.024),
+  ]);
+  const stockingLeg = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(stockingCurve, 22, 0.076, 14, false)), stockingWoolMat);
+  stockingLeg.scale.set(1, 1, 0.70);
+  stockingLeg.castShadow = true;
+  stockingGroup.add(stockingLeg);
+
+  // Cream rounded toe & heel patches + tiny gleaming brass bell on the cuff
+  const toeCap = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.076, 14, 14)), stockingCuffMat);
+  toeCap.scale.set(1.05, 0.96, 0.70);
+  toeCap.position.set(0.215, -0.538, 0.024);
+  stockingGroup.add(toeCap);
+  const heelPatch = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 12, 12)), stockingCuffMat);
+  heelPatch.scale.set(0.95, 0.95, 0.72);
+  heelPatch.position.set(-0.005, -0.515, 0.016);
+  stockingGroup.add(heelPatch);
+  const cuffBell = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.020, 10, 10)), brassMat);
+  cuffBell.position.set(0.072, -0.165, 0.072);
+  stockingGroup.add(cuffBell);
 
   // =========================================================================
   // ARCHED FROSTED WORKSHOP WINDOW + AURORA + MOONLIT ALPINE PINES + 3D SNOW
@@ -2085,27 +2871,75 @@ export function mountScene(
       }
     }
 
-    // 6. Crackling brick hearth & windowsill candle flicker
+    // 6. Crackling Victorian brick hearth, volumetric flames, glowing coals, rising sparks & candle flicker
+    const moodScale = THREE.MathUtils.lerp(1.0, 0.56, moodBlend);
     if (!reducedMotion) {
       const flicker = Math.sin(elapsedSec * 7.5) * 0.16 + Math.sin(elapsedSec * 13.2) * 0.08;
       candleLight.intensity = THREE.MathUtils.lerp(2.75, 1.85, moodBlend) + flicker;
       const hearthFlicker = Math.sin(elapsedSec * 9.3) * 0.95 + Math.sin(elapsedSec * 16.4) * 0.55;
       hearthLight.intensity = THREE.MathUtils.lerp(7.8, 3.2, moodBlend) + hearthFlicker;
-      emberMat.emissiveIntensity = THREE.MathUtils.lerp(2.2, 0.9, moodBlend) + hearthFlicker * 0.25;
+      fireboxLight.intensity = THREE.MathUtils.lerp(5.4, 2.2, moodBlend) + hearthFlicker * 0.58;
+      emberCoreMat.emissiveIntensity = THREE.MathUtils.lerp(2.4, 1.05, moodBlend) + Math.sin(elapsedSec * 5.8) * 0.32;
+      emberMidMat.emissiveIntensity = THREE.MathUtils.lerp(1.95, 0.85, moodBlend) + Math.sin(elapsedSec * 7.3 + 1.4) * 0.25;
+      emberDeepMat.emissiveIntensity = THREE.MathUtils.lerp(1.35, 0.6, moodBlend) + Math.sin(elapsedSec * 4.6 + 2.7) * 0.18;
+      charredBarkMat.emissiveIntensity = THREE.MathUtils.lerp(0.28, 0.10, moodBlend) + Math.sin(elapsedSec * 6.2) * 0.05;
+      hearthGlowMat.opacity = (0.24 + Math.sin(elapsedSec * 8.4) * 0.04) * moodScale;
+
       for (let f = 0; f < flameMeshes.length; f++) {
         flameMeshes[f].scale.y = 1 + Math.sin(elapsedSec * 9.1 + f * 2.1) * 0.12;
       }
-      for (let hf = 0; hf < hearthFlames.length; hf++) {
-        const s = THREE.MathUtils.lerp(1.0, 0.58, moodBlend);
-        hearthFlames[hf].scale.set(
-          s * (1 + Math.sin(elapsedSec * 10.2 + hf * 1.9) * 0.09),
-          s * (1 + Math.sin(elapsedSec * 12.7 + hf * 2.4) * 0.18),
-          s,
-        );
+
+      // Layered volumetric flame tongues: independent vertical stretch, horizontal sway & shimmer
+      for (let hf = 0; hf < hearthFlameLayers.length; hf++) {
+        const layer = hearthFlameLayers[hf];
+        const t = elapsedSec * layer.speed + layer.phase;
+        const stretchY = 1 + Math.sin(t) * 0.16 + Math.sin(t * 1.9 + 0.7) * 0.08;
+        const pulseX = 1 + Math.cos(t * 1.15) * 0.10;
+        const curH = layer.baseH * moodScale * stretchY;
+        layer.sprite.scale.set(layer.baseW * moodScale * pulseX, curH, 1);
+        layer.sprite.position.x = layer.baseX + Math.sin(t * 0.75) * layer.swayAmp;
+        layer.sprite.position.y = layer.baseY + (curH - layer.baseH * moodScale) * 0.34;
+        layer.mat.opacity = Math.min(1, layer.baseOpacity * (0.86 + Math.sin(t * 1.35) * 0.14) * THREE.MathUtils.lerp(1.0, 0.68, moodBlend));
+      }
+
+      // Continuous rising glowing fireplace sparks curling up into the dark flue
+      const hsPos = hearthSparkGeo.getAttribute("position") as THREE.BufferAttribute;
+      const hsCol = hearthSparkGeo.getAttribute("color") as THREE.BufferAttribute;
+      for (let i = 0; i < hearthSparkCount; i++) {
+        hearthSparkPhase[i] = (hearthSparkPhase[i] + dt * hearthSparkSpeed[i]) % 1;
+        const p = hearthSparkPhase[i];
+        const swirl = Math.sin(elapsedSec * 3.4 + i * 2.1 + p * 6.0) * (0.04 + p * 0.09);
+        const sy = 2.54 + p * 0.96;
+        const sx = hearthSparkBaseX[i] * (1 - p * 0.38) + swirl;
+        const sz = hearthSparkBaseZ[i] - p * 0.08 + Math.cos(elapsedSec * 2.8 + i) * 0.025;
+        hsPos.setXYZ(i, sx, sy, sz);
+        const fade = Math.sin(p * Math.PI);
+        hsCol.setXYZ(i, fade * 1.0, fade * (0.88 - p * 0.52), fade * (0.45 - p * 0.38));
+      }
+      hsPos.needsUpdate = true;
+      hsCol.needsUpdate = true;
+      hearthSparkMat.opacity = THREE.MathUtils.lerp(0.95, 0.45, moodBlend);
+
+      // Soft mantel brass candlestick flames
+      for (const mc of mantelCandleFlames) {
+        const tf = elapsedSec * 8.2 + mc.phase;
+        mc.sprite.scale.set(0.095 * (1 + Math.sin(tf * 1.3) * 0.07), mc.baseH * (1 + Math.sin(tf) * 0.12), 1);
+        mc.halo.scale.setScalar(0.36 + Math.sin(tf * 1.1) * 0.035);
       }
     } else {
       candleLight.intensity = THREE.MathUtils.lerp(2.75, 1.85, moodBlend);
       hearthLight.intensity = THREE.MathUtils.lerp(7.8, 3.2, moodBlend);
+      fireboxLight.intensity = THREE.MathUtils.lerp(5.4, 2.2, moodBlend);
+      emberCoreMat.emissiveIntensity = THREE.MathUtils.lerp(2.4, 1.05, moodBlend);
+      emberMidMat.emissiveIntensity = THREE.MathUtils.lerp(1.95, 0.85, moodBlend);
+      emberDeepMat.emissiveIntensity = THREE.MathUtils.lerp(1.35, 0.6, moodBlend);
+      hearthGlowMat.opacity = 0.24 * moodScale;
+      for (const layer of hearthFlameLayers) {
+        layer.sprite.scale.set(layer.baseW * moodScale, layer.baseH * moodScale, 1);
+        layer.sprite.position.set(layer.baseX, layer.baseY, layer.sprite.position.z);
+        layer.mat.opacity = layer.baseOpacity * THREE.MathUtils.lerp(1.0, 0.68, moodBlend);
+      }
+      hearthSparkMat.opacity = THREE.MathUtils.lerp(0.75, 0.35, moodBlend);
     }
 
     // 7. Drifting 3D snow outside the arched frosted window (+ Snow Flurry burst!)
@@ -2187,12 +3021,15 @@ export function mountScene(
   }
 
   function resize() {
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const width = canvas.clientWidth || window.innerWidth;
+    const height = canvas.clientHeight || window.innerHeight;
     if (!width || !height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
+    composer.setPixelRatio(dpr);
     composer.setSize(width, height);
     bloomPass.resolution.set(width, height);
   }
@@ -2200,6 +3037,10 @@ export function mountScene(
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(canvas);
   resize();
+  const initialNow = performance.now();
+  lastTime = initialNow;
+  applyVisualState(0.016, initialNow);
+  composer.render();
   rafId = requestAnimationFrame(renderFrame);
 
   return {

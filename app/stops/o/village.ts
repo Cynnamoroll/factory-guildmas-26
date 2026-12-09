@@ -52,12 +52,19 @@ export interface ScreenMarker {
   visible: boolean;
 }
 
+export type TreeLightMode = "candlelight" | "aurora" | "peppermint" | "golden";
+export type SkyMood = "midnight" | "starlight" | "alpenglow";
+
 export interface VillageCallbacks {
   onMarkers?: (markers: ScreenMarker[]) => void;
   onContextLost?: () => void;
   onCameraPresetChange?: (preset: CameraPresetId | null) => void;
   onLandmarkClick?: (id: SwitchId) => void;
   onOrnamentClick?: (brand: OrnamentBrand, source: "tree" | "archway" | "topper") => void;
+  onSnowmanClick?: () => void;
+  onTreeLightModeChange?: (mode: TreeLightMode) => void;
+  onLocomotiveWhistle?: () => void;
+  onSwitchStandClick?: (nextId: SwitchId) => void;
 }
 
 export interface VillageSceneHandle {
@@ -68,6 +75,10 @@ export interface VillageSceneHandle {
   setCameraPreset: (preset: CameraPresetId) => void;
   setReducedMotion: (reduced: boolean) => void;
   setActiveConsignmentColor: (accentHex: string) => void;
+  setSkyMood: (mood: SkyMood) => void;
+  cycleTreeLightMode: () => TreeLightMode;
+  triggerLocomotiveWhistle: () => void;
+  triggerFireworksShow: () => void;
   triggerSnowFlurry: () => void;
   triggerLandmarkEffect: (id: SwitchId) => void;
   triggerOrnamentSpotlight: (brand: OrnamentBrand) => void;
@@ -80,6 +91,8 @@ interface LandmarkVisuals {
   windowMats: THREE.MeshStandardMaterial[];
   porchLight: THREE.PointLight;
   porchLanternMat: THREE.MeshStandardMaterial;
+  hearthLight?: THREE.PointLight;
+  bellPivot?: THREE.Group;
   deliveredParcel: THREE.Group;
   chimneyTop?: THREE.Vector3;
   belfryPos?: THREE.Vector3;
@@ -138,7 +151,10 @@ interface TripState {
 type InteractiveTag =
   | { kind: "landmark"; id: SwitchId }
   | { kind: "ornament"; brand: OrnamentBrand; source: "tree" | "archway" | "topper"; swayIdx: number }
-  | { kind: "tree" };
+  | { kind: "tree" }
+  | { kind: "snowman" }
+  | { kind: "locomotive" }
+  | { kind: "switch" };
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -392,10 +408,13 @@ export function mountVillageScene(
   // =========================================================================
   // NIGHT SKY DOME, ALPINE HORIZON PEAKS & DANCING AURORA BOREALIS
   // =========================================================================
-  const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(84, 40, 24),
-    new THREE.MeshBasicMaterial({ map: textures.skyDomeMap, side: THREE.BackSide, fog: false })
-  );
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: textures.skyDomeMap,
+    color: new THREE.Color(0xffffff),
+    side: THREE.BackSide,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(84, 40, 24), skyDomeMat);
   scene.add(skyDome);
 
   const icicleMat = createCrystalIcicleMaterial();
@@ -638,13 +657,15 @@ export function mountVillageScene(
     new THREE.Vector2(0.122, 0.21),
     new THREE.Vector2(0.001, 0.215),
   ];
+  const snowmanHatPivot = new THREE.Group();
+  snowmanHatPivot.position.set(0.01, 0.88, -0.01);
+  snowmanHatPivot.rotation.z = -0.10;
   const topHat = new THREE.Mesh(new THREE.LatheGeometry(hatPts, 16), ironMat);
-  topHat.position.set(0.01, 0.88, -0.01);
-  topHat.rotation.z = -0.10;
   const hatBand = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.018, 8, 16), scarfMat);
   hatBand.rotation.x = Math.PI / 2;
-  hatBand.position.set(0.01, 0.925, -0.01);
-  hatBand.rotation.z = -0.10;
+  hatBand.position.y = 0.045;
+  snowmanHatPivot.add(topHat, hatBand);
+
   // Twig arms
   for (const s of [-1, 1]) {
     const arm = new THREE.Mesh(
@@ -663,9 +684,84 @@ export function mountVillageScene(
     );
     snowman.add(arm);
   }
-  snowman.add(sm1, sm2, sm3, scarf, scarfTail, nose, topHat, hatBand);
+  snowman.add(sm1, sm2, sm3, scarf, scarfTail, nose, snowmanHatPivot);
   snowman.rotation.y = 0.45;
+  tagInteractive(snowman, { kind: "snowman" });
   pondGroup.add(snowman);
+
+  // 2 charming miniature warm-lit gliding ice skaters gracefully tracing a figure-eight on the millpond
+  interface PondSkater {
+    group: THREE.Group;
+    phase: number;
+    speed: number;
+    rx: number;
+    rz: number;
+  }
+  const pondSkaters: PondSkater[] = [];
+  const skaterSpecs = [
+    { coatColor: 0xb82b3a, scarfColor: 0xf4dca4, phase: 0.0, speed: 0.56, rx: 1.12, rz: 0.54 },
+    { coatColor: 0x1e5c52, scarfColor: 0xe66a5c, phase: Math.PI, speed: 0.56, rx: 1.04, rz: 0.50 },
+  ];
+  const skaterLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xfff1c4,
+    emissive: 0xffb347,
+    emissiveIntensity: 2.1,
+    roughness: 0.18,
+  });
+  const skaterSkinMat = new THREE.MeshStandardMaterial({ color: 0xf2cfb6, roughness: 0.65 });
+  const skaterTrimMat = new THREE.MeshStandardMaterial({ color: 0xf0ebe0, roughness: 0.85 });
+
+  for (const spec of skaterSpecs) {
+    const sk = new THREE.Group();
+    const coatMat = new THREE.MeshStandardMaterial({ color: spec.coatColor, roughness: 0.68 });
+    const skScarfMat = new THREE.MeshStandardMaterial({ color: spec.scarfColor, roughness: 0.72 });
+
+    // Flared Victorian winter skating coat skirt + torso
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.24, 12), coatMat);
+    skirt.position.y = 0.15;
+    skirt.castShadow = true;
+    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.016, 6, 14), skaterTrimMat);
+    hem.rotation.x = Math.PI / 2;
+    hem.position.y = 0.04;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.07, 0.13, 10), coatMat);
+    torso.position.y = 0.28;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), skaterSkinMat);
+    head.position.y = 0.39;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), skScarfMat);
+    cap.position.y = 0.405;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), skaterTrimMat);
+    pom.position.set(0, 0.465, -0.015);
+    const skScarf = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.016, 6, 12), skScarfMat);
+    skScarf.rotation.x = Math.PI / 2;
+    skScarf.position.y = 0.335;
+
+    // Tiny steel skate blades
+    for (const side of [-1, 1]) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.016, 0.095), steelMat);
+      blade.position.set(side * 0.036, 0.012, side * 0.018);
+      sk.add(blade);
+    }
+
+    // Tiny glowing brass hand-lantern held slightly forward
+    const handLantern = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), skaterLanternMat);
+    handLantern.position.set(0.095, 0.27, 0.095);
+    sk.add(skirt, hem, torso, head, cap, pom, skScarf, handLantern);
+    sk.position.y = 0.015;
+    pondGroup.add(sk);
+    pondSkaters.push({
+      group: sk,
+      phase: spec.phase,
+      speed: spec.speed,
+      rx: spec.rx,
+      rz: spec.rz,
+    });
+  }
+
+  // Soft warm reflection pool over the frozen pond for the skaters' hand lanterns
+  const pondGlowLight = new THREE.PointLight(0xffb85c, 0.65, 3.8, 1.8);
+  pondGlowLight.position.set(0, 0.55, 0);
+  pondGroup.add(pondGlowLight);
+
   dioramaRoot.add(pondGroup);
 
   // =========================================================================
@@ -757,34 +853,61 @@ export function mountVillageScene(
   });
   dioramaRoot.add(trackGroup);
 
-  // Brass Junction Switch Stand + Glowing Signal Lantern
+  // Clickable Victorian Brass Semaphore Switch Stand + Glowing Signal Lantern (A/B/C)
   const switchStand = new THREE.Group();
   switchStand.position.set(0.84, 0.14, 2.82);
-  const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.92, 10), ironMat);
-  standPost.position.y = 0.46;
+  const standBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 0.12, 10), ironMat);
+  standBase.position.y = 0.06;
+  const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 1.04, 10), ironMat);
+  standPost.position.y = 0.54;
   standPost.castShadow = true;
-  switchStand.add(standPost);
+  const standCollar = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.018, 8, 14), brassMat);
+  standCollar.rotation.x = Math.PI / 2;
+  standCollar.position.y = 0.92;
+  switchStand.add(standBase, standPost, standCollar);
 
   const switchLeverPivot = new THREE.Group();
   switchLeverPivot.position.y = 0.36;
   const leverArm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.56, 8), brassMat);
   leverArm.position.y = 0.24;
-  const leverKnob = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), brassMat);
+  const leverKnob = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), brassMat);
   leverKnob.position.y = 0.52;
   switchLeverPivot.add(leverArm, leverKnob);
   switchStand.add(switchLeverPivot);
 
   const switchLampMat = new THREE.MeshStandardMaterial({
-    color: 0xffd57a,
-    emissive: 0xff9b42,
-    emissiveIntensity: 1.85,
-    roughness: 0.2,
+    color: 0xd95b66,
+    emissive: 0xd95b66,
+    emissiveIntensity: 2.0,
+    roughness: 0.18,
   });
+
+  // Raised brass semaphore blade that swings to signal Track A (crimson), B (gold), or C (emerald)
+  const semaphorePivot = new THREE.Group();
+  semaphorePivot.position.set(0, 0.92, 0.06);
+  const semHub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 12), brassMat);
+  semHub.rotation.x = Math.PI / 2;
+  const semBlade = new THREE.Mesh(createBeveledBoxGeometry(0.56, 0.11, 0.028, 0.01), brassMat);
+  semBlade.position.set(0.26, 0, 0);
+  const semLens = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), switchLampMat);
+  semLens.position.set(0.46, 0, 0.016);
+  semaphorePivot.add(semHub, semBlade, semLens);
+  switchStand.add(semaphorePivot);
+
   const switchLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), switchLampMat);
-  switchLantern.position.y = 1.02;
+  switchLantern.position.y = 1.12;
   const switchCap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 6), brassMat);
-  switchCap.position.y = 1.22;
-  switchStand.add(switchLantern, switchCap);
+  switchCap.position.y = 1.32;
+  const switchLight = new THREE.PointLight(0xd95b66, 1.35, 4.4, 1.8);
+  switchLight.position.y = 1.14;
+  // Subtle generous hit cylinder so clicking the track switch in 3D feels effortless
+  const switchHitProxy = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 1.5, 8),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  switchHitProxy.position.y = 0.75;
+  switchStand.add(switchLantern, switchCap, switchLight, switchHitProxy);
+  tagInteractive(switchStand, { kind: "switch" });
   dioramaRoot.add(switchStand);
 
   // Low, tidy stone-and-timber boarding siding platform tucked cleanly beside the locomotive
@@ -827,7 +950,7 @@ export function mountVillageScene(
   const fairyBulbs: FairyBulb[] = [];
   const smokePuffs: SmokePuff[] = [];
   const sparkleParticles: SparkleParticle[] = [];
-  const clickableRoots: THREE.Object3D[] = [];
+  const clickableRoots: THREE.Object3D[] = [snowman, switchStand];
 
   // =========================================================================
   // TWIN SLEEK VICTORIAN STATION GATEWAY LANTERNS (OPEN, UNOBSTRUCTED JUNCTION!)
@@ -1008,11 +1131,20 @@ export function mountVillageScene(
     )
   );
 
-  const microBulbGeo = new THREE.SphereGeometry(0.029, 7, 7);
+  interface TreeBulb {
+    mat: THREE.MeshStandardMaterial;
+    u: number;
+    phase: number;
+    index: number;
+  }
+  const treeBulbs: TreeBulb[] = [];
+  const microBulbGeo = new THREE.SphereGeometry(0.031, 7, 7);
   const bulbColors = [0xffe4a8, 0xfff4d6, 0xffc66e, 0xffe9b8];
+  let treeBulbIdx = 0;
   for (let i = 2; i < spiralPts.length - 2; i += 2) {
     const p = spiralPts[i];
-    const col = bulbColors[i % bulbColors.length];
+    const u = i / spiralSteps;
+    const col = bulbColors[treeBulbIdx % bulbColors.length];
     const bMat = new THREE.MeshStandardMaterial({
       color: 0xfff8e6,
       emissive: col,
@@ -1022,7 +1154,8 @@ export function mountVillageScene(
     const bulb = new THREE.Mesh(microBulbGeo, bMat);
     bulb.position.copy(p).add(new THREE.Vector3(0, -0.026, 0));
     treeGroup.add(bulb);
-    fairyBulbs.push({ mat: bMat, phase: i * 0.41, baseIntensity: 1.42 });
+    treeBulbs.push({ mat: bMat, u, phase: i * 0.41, index: treeBulbIdx });
+    treeBulbIdx += 1;
   }
 
   // Handful of understated miniature crimson & burnished-gold baubles (much smaller than the 4 brand ornaments)
@@ -1755,15 +1888,18 @@ export function mountVillageScene(
       new THREE.Vector2(0.08, 0.43),
       new THREE.Vector2(0.001, 0.45),
     ];
+    const bellPivot = new THREE.Group();
+    bellPivot.position.set(0, 5.02, 0);
     const bell = new THREE.Mesh(new THREE.LatheGeometry(bellPts, 18), brassMat);
-    bell.position.set(0, 4.56, 0);
+    bell.position.set(0, -0.46, 0);
     const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), brassMat);
-    clapper.position.set(0, 4.54, 0);
+    clapper.position.set(0, -0.48, 0);
+    bellPivot.add(bell, clapper);
     const yoke = new THREE.Mesh(createBeveledBoxGeometry(0.56, 0.08, 0.12, 0.02), darkWoodMat);
     yoke.position.set(0, 5.04, 0);
     const belfryCore = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), belfryLanternMat);
     belfryCore.position.set(0, 4.78, 0);
-    g.add(bell, clapper, yoke, belfryCore);
+    g.add(bellPivot, yoke, belfryCore);
 
     // Curved concave Victorian ogee spire (LatheGeometry) with piped icing hips & brass finial!
     const spirePts = [
@@ -1909,6 +2045,7 @@ export function mountVillageScene(
       windowMats,
       porchLight: lantern.light,
       porchLanternMat: belfryLanternMat,
+      bellPivot,
       deliveredParcel,
       belfryPos,
       clockHourHands,
@@ -2144,6 +2281,10 @@ export function mountVillageScene(
     lantern.group.position.set(-0.56, 0.16, 1.50);
     g.add(lantern.group);
 
+    const lodgeHearthLight = new THREE.PointLight(0xff6b24, 0.45, 6.2, 1.65);
+    lodgeHearthLight.position.set(0.95, 1.05, 1.85);
+    g.add(lodgeHearthLight);
+
     const deliveredParcel = createWrappedGift([0.46, 0.34, 0.40], 0x58b892, 0xf4cf72);
     deliveredParcel.position.set(0.18, 0.22, 1.58);
     deliveredParcel.visible = false;
@@ -2161,6 +2302,7 @@ export function mountVillageScene(
       windowMats,
       porchLight: lantern.light,
       porchLanternMat: lantern.mat,
+      hearthLight: lodgeHearthLight,
       deliveredParcel,
       chimneyTop,
       baseIntensity: 0.7,
@@ -2487,14 +2629,12 @@ export function mountVillageScene(
   lampHousing.position.set(0, 0.96, 0.88);
   const lampRim = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 8, 18), brassMat);
   lampRim.position.set(0, 0.96, 0.98);
-  const lampLens = new THREE.Mesh(
-    new THREE.CircleGeometry(0.102, 16),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xffe49e,
-      emissiveIntensity: 2.6,
-    })
-  );
+  const lampLensMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffe49e,
+    emissiveIntensity: 2.6,
+  });
+  const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.102, 16), lampLensMat);
   lampLens.position.set(0, 0.96, 0.985);
   const headLight = new THREE.PointLight(0xffcb6b, 2.35, 8.2, 1.6);
   headLight.position.set(0, 0.85, 1.85);
@@ -2531,6 +2671,8 @@ export function mountVillageScene(
     locoGroup.add(rod);
     locoRods.push(rod);
   }
+  tagInteractive(locoGroup, { kind: "locomotive" });
+  clickableRoots.push(locoGroup);
   dioramaRoot.add(locoGroup);
 
   const flatcarGroup = new THREE.Group();
@@ -2634,7 +2776,7 @@ export function mountVillageScene(
   }
 
   let nextSmokeIdx = 0;
-  function spawnSmoke(origin: THREE.Vector3, scale0: number, life: number) {
+  function spawnSmoke(origin: THREE.Vector3, scale0: number, life: number, tintHex = 0xdce8f5) {
     const p = smokePuffs[nextSmokeIdx];
     nextSmokeIdx = (nextSmokeIdx + 1) % smokePuffs.length;
     p.origin.copy(origin);
@@ -2646,6 +2788,7 @@ export function mountVillageScene(
     p.active = true;
     p.mesh.visible = true;
     p.mesh.position.copy(origin);
+    (p.mesh.material as THREE.MeshStandardMaterial).color.setHex(tintHex);
   }
 
   const sparkleGeo = new THREE.OctahedronGeometry(0.085, 0);
@@ -2670,7 +2813,7 @@ export function mountVillageScene(
   }
 
   let nextSparkleCursor = 0;
-  function triggerSparkleBurst(pos: THREE.Vector3, count = 22) {
+  function triggerSparkleBurst(pos: THREE.Vector3, count = 22, colorA = 0xffe484, colorB = 0xffb347) {
     for (let i = 0; i < count; i++) {
       const sp = sparkleParticles[(nextSparkleCursor + i) % sparkleParticles.length];
       const a = (i / count) * Math.PI * 2 + Math.random() * 0.45;
@@ -2682,8 +2825,47 @@ export function mountVillageScene(
       sp.mesh.visible = true;
       sp.mesh.position.copy(pos);
       sp.mesh.scale.setScalar(1.05);
+      (sp.mesh.material as THREE.MeshBasicMaterial).color.setHex(i % 2 === 0 ? colorA : colorB);
     }
     nextSparkleCursor = (nextSparkleCursor + count) % sparkleParticles.length;
+  }
+
+  // Expanding golden chime halo rings for Clocktower Post belfry
+  interface ChimeHalo {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    age: number;
+    delay: number;
+    life: number;
+    active: boolean;
+  }
+  const chimeHalos: ChimeHalo[] = [];
+  const chimeHaloGeo = new THREE.TorusGeometry(0.42, 0.024, 8, 36);
+  chimeHaloGeo.rotateX(Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffdf7e,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(chimeHaloGeo, mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    chimeHalos.push({ mesh, mat, age: 0, delay: 0, life: 1.5, active: false });
+  }
+  function triggerChimeHalos(origin: THREE.Vector3) {
+    chimeHalos.forEach((h, idx) => {
+      h.mesh.position.copy(origin);
+      h.mesh.scale.setScalar(0.75);
+      h.age = 0;
+      h.delay = idx * 0.24;
+      h.life = 1.45;
+      h.active = true;
+      h.mesh.visible = false;
+    });
   }
 
   // Dazzling 3D Golden & Holiday Finale Fireworks Pool (erupting over the valley at 3/3!)
@@ -2831,8 +3013,92 @@ export function mountVillageScene(
   let flurryTimer = 0;
   let clockSpinBoost = 0;
   let clockAngleAccum = 0;
-  const TREE_BRAND_CYCLE: OrnamentBrand[] = ["vercel", "factory", "e2e", "omarchy"];
-  let treeCycleIdx = 0;
+  let bellSwingTimer = 0;
+  let bakeryOvenSurge = 0;
+  let lodgeHearthSurge = 0;
+  let snowmanSpinTimer = 0;
+  let whistleTimer = 0;
+  let manualFireworksTimer = 0;
+  let switchSnapTimer = 0;
+  const snowmanBaseRotY = 0.45;
+
+  // Grand Tree 4-mode interactive holiday light show
+  const TREE_LIGHT_MODES: readonly TreeLightMode[] = [
+    "candlelight",
+    "aurora",
+    "peppermint",
+    "golden",
+  ];
+  const TREE_PALETTES: Record<TreeLightMode, readonly number[]> = {
+    candlelight: [0xffe4a8, 0xfff4d6, 0xffc66e, 0xffd996],
+    aurora: [0x4ef2c4, 0x58c8ff, 0x9cf7dc, 0x78e0ff],
+    peppermint: [0xff4e62, 0xfff7ee, 0xff6e7c, 0xffe8dc],
+    golden: [0xffe885, 0xffb845, 0xfff3c4, 0xffcf60],
+  };
+  let treeLightModeIdx = 0;
+  let treeWaveTimer = 0;
+  const treeBulbTmpColor = new THREE.Color();
+
+  // 3 smooth Sky Mood atmosphere targets (Midnight Aurora matches default d94aa76)
+  interface SkyMoodConfig {
+    bg: THREE.Color;
+    fog: THREE.Color;
+    skyTint: THREE.Color;
+    hemiSky: THREE.Color;
+    hemiGround: THREE.Color;
+    hemiIntensity: number;
+    moonColor: THREE.Color;
+    moonIntensity: number;
+    rimColor: THREE.Color;
+    rimIntensity: number;
+    snowColor: THREE.Color;
+    auroraOpacity: number;
+  }
+  const SKY_MOOD_CONFIGS: Record<SkyMood, SkyMoodConfig> = {
+    midnight: {
+      bg: new THREE.Color(0x040b14),
+      fog: new THREE.Color(0x06101c),
+      skyTint: new THREE.Color(0xffffff),
+      hemiSky: new THREE.Color(0x4b74a8),
+      hemiGround: new THREE.Color(0x0b121b),
+      hemiIntensity: 0.22,
+      moonColor: new THREE.Color(0x88b4e6),
+      moonIntensity: 0.56,
+      rimColor: new THREE.Color(0xff9c48),
+      rimIntensity: 0.22,
+      snowColor: new THREE.Color(0x8ea7c2),
+      auroraOpacity: 0.22,
+    },
+    starlight: {
+      bg: new THREE.Color(0x050a1c),
+      fog: new THREE.Color(0x0a142c),
+      skyTint: new THREE.Color(0xcce0ff),
+      hemiSky: new THREE.Color(0x6e98d6),
+      hemiGround: new THREE.Color(0x0d1528),
+      hemiIntensity: 0.30,
+      moonColor: new THREE.Color(0xb4d8ff),
+      moonIntensity: 0.72,
+      rimColor: new THREE.Color(0x7cc8ff),
+      rimIntensity: 0.28,
+      snowColor: new THREE.Color(0x9cb8da),
+      auroraOpacity: 0.34,
+    },
+    alpenglow: {
+      bg: new THREE.Color(0x160e1d),
+      fog: new THREE.Color(0x211526),
+      skyTint: new THREE.Color(0xffcca8),
+      hemiSky: new THREE.Color(0xa6748e),
+      hemiGround: new THREE.Color(0x1b1218),
+      hemiIntensity: 0.30,
+      moonColor: new THREE.Color(0xffb882),
+      moonIntensity: 0.66,
+      rimColor: new THREE.Color(0xff8e42),
+      rimIntensity: 0.42,
+      snowColor: new THREE.Color(0xb8a4b2),
+      auroraOpacity: 0.26,
+    },
+  };
+  let currentSkyMood: SkyMood = "midnight";
 
   let activeCameraPreset: CameraPresetId | null = "overview";
   let camTransition: {
@@ -2856,37 +3122,76 @@ export function mountVillageScene(
     const idx = routeIndexById(id);
     const lm = landmarks[idx];
     if (!lm) return;
-    lm.pulseTimer = 2.4;
+    lm.pulseTimer = 2.6;
 
     if (id === "a" && lm.chimneyTop) {
-      // Sugarplum Bakery puffs a joyful volley of sweet chimney smoke + warm sparkles!
-      for (let i = 0; i < 6; i++) {
+      // Sugarplum Bakery warm oven-glow surge + rising golden-cinnamon chimney puffs!
+      bakeryOvenSurge = 2.8;
+      for (let i = 0; i < 8; i++) {
         const offset = new THREE.Vector3(
           (Math.random() - 0.5) * 0.22,
           i * 0.14,
           (Math.random() - 0.5) * 0.22
         );
-        spawnSmoke(lm.chimneyTop.clone().add(offset), 0.72 + i * 0.08, 2.2 + i * 0.22);
+        spawnSmoke(lm.chimneyTop.clone().add(offset), 0.76 + i * 0.09, 2.3 + i * 0.22, 0xffe4be);
       }
-      triggerSparkleBurst(new THREE.Vector3(...ROUTES[0].dropPos).add(new THREE.Vector3(0, 0.9, 0)), 16);
+      triggerSparkleBurst(lm.chimneyTop.clone().add(new THREE.Vector3(0, 0.25, 0)), 18, 0xffd27a, 0xff9b4a);
+      triggerSparkleBurst(new THREE.Vector3(...ROUTES[0].dropPos).add(new THREE.Vector3(0, 0.85, 0)), 12, 0xffe49c, 0xffad52);
     } else if (id === "b") {
-      // Clocktower Post spins hands merrily and flashes a golden belfry chime burst!
+      // Clocktower Post swings the 3D brass bell, emits expanding golden chime halos & gently spins hands!
+      bellSwingTimer = 3.2;
       clockSpinBoost = 2.6;
       if (lm.belfryPos) {
-        triggerSparkleBurst(lm.belfryPos, 24);
+        triggerChimeHalos(lm.belfryPos);
+        triggerSparkleBurst(lm.belfryPos, 24, 0xffe896, 0xffc04c);
       }
     } else if (id === "c" && lm.chimneyTop) {
-      // Evergreen Lodge stokes its cedar hearth with warm amber flare + hearth smoke!
-      for (let i = 0; i < 6; i++) {
+      // Evergreen Lodge stokes its cedar hearth fire with warm flickering firelight + rising chimney embers!
+      lodgeHearthSurge = 3.0;
+      for (let i = 0; i < 8; i++) {
         const offset = new THREE.Vector3(
           (Math.random() - 0.5) * 0.22,
           i * 0.14,
           (Math.random() - 0.5) * 0.22
         );
-        spawnSmoke(lm.chimneyTop.clone().add(offset), 0.75 + i * 0.08, 2.3 + i * 0.22);
+        spawnSmoke(lm.chimneyTop.clone().add(offset), 0.78 + i * 0.09, 2.4 + i * 0.22, 0xffd0a8);
       }
-      triggerSparkleBurst(new THREE.Vector3(...ROUTES[2].dropPos).add(new THREE.Vector3(0, 0.85, 0)), 18);
+      triggerSparkleBurst(lm.chimneyTop.clone().add(new THREE.Vector3(0, 0.2, 0)), 18, 0xff7b36, 0xffc154);
+      triggerSparkleBurst(new THREE.Vector3(...ROUTES[2].dropPos).add(new THREE.Vector3(0, 0.85, 0)), 12, 0xff8d42, 0xffcf6e);
     }
+  }
+
+  function triggerSnowmanPlayfulEffect() {
+    snowmanSpinTimer = 2.0;
+    const smWorld = new THREE.Vector3();
+    snowman.getWorldPosition(smWorld);
+    smWorld.y += 0.92;
+    triggerSparkleBurst(smWorld, 22, 0xdcf4ff, 0x8edcff);
+  }
+
+  function cycleTreeLightModeInternal(): TreeLightMode {
+    treeLightModeIdx = (treeLightModeIdx + 1) % TREE_LIGHT_MODES.length;
+    treeWaveTimer = 1.65;
+    const mode = TREE_LIGHT_MODES[treeLightModeIdx];
+    const pal = TREE_PALETTES[mode];
+    triggerSparkleBurst(new THREE.Vector3(0, 5.1, -1.35), 22, pal[0], pal[1]);
+    return mode;
+  }
+
+  function triggerLocomotiveWhistleInternal() {
+    whistleTimer = 1.55;
+    const stackOrigin = new THREE.Vector3(0, 1.44, 0.68).applyMatrix4(locoGroup.matrixWorld);
+    const domeOrigin = new THREE.Vector3(0, 1.24, 0.18).applyMatrix4(locoGroup.matrixWorld);
+    for (let i = 0; i < 9; i++) {
+      const base = i % 3 === 0 ? domeOrigin : stackOrigin;
+      const offset = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.18,
+        i * 0.12,
+        (Math.random() - 0.5) * 0.18
+      );
+      spawnSmoke(base.clone().add(offset), 0.65 + i * 0.1, 1.8 + i * 0.18, 0xfff5df);
+    }
+    triggerSparkleBurst(stackOrigin.clone().add(new THREE.Vector3(0, 0.35, 0)), 16, 0xfff2c2, 0xffcb66);
   }
 
   function triggerOrnamentPlayfulEffect(brand: OrnamentBrand, preferredSwayIdx?: number) {
@@ -2950,10 +3255,25 @@ export function mountVillageScene(
       triggerOrnamentPlayfulEffect(hit.brand, hit.swayIdx);
       callbacks.onOrnamentClick?.(hit.brand, hit.source);
     } else if (hit.kind === "tree") {
-      const brand = TREE_BRAND_CYCLE[treeCycleIdx % TREE_BRAND_CYCLE.length];
-      treeCycleIdx += 1;
-      triggerOrnamentPlayfulEffect(brand);
-      callbacks.onOrnamentClick?.(brand, "tree");
+      const nextMode = cycleTreeLightModeInternal();
+      callbacks.onTreeLightModeChange?.(nextMode);
+    } else if (hit.kind === "snowman") {
+      triggerSnowmanPlayfulEffect();
+      callbacks.onSnowmanClick?.();
+    } else if (hit.kind === "locomotive") {
+      triggerLocomotiveWhistleInternal();
+      callbacks.onLocomotiveWhistle?.();
+    } else if (hit.kind === "switch") {
+      if (!trip) {
+        selectedSwitchIdx = (selectedSwitchIdx + 1) % ROUTES.length;
+        switchSnapTimer = 0.45;
+        updateSwitchVisuals();
+        const nextRoute = ROUTES[selectedSwitchIdx];
+        const standWorld = new THREE.Vector3(0, 1.15, 0).applyMatrix4(switchStand.matrixWorld);
+        const colHex = new THREE.Color(nextRoute.accent).getHex();
+        triggerSparkleBurst(standWorld, 14, colHex, 0xffe9a6);
+        callbacks.onSwitchStandClick?.(nextRoute.id);
+      }
     }
   };
 
@@ -2981,15 +3301,20 @@ export function mountVillageScene(
     const route = ROUTES[selectedSwitchIdx] ?? ROUTES[0];
     switchLampMat.emissive.set(route.accent);
     switchLampMat.color.set(route.accent);
+    switchLight.color.set(route.accent);
     const leverTargets = [-0.46, 0.0, 0.46];
+    const semAngles = [0.62, 0.12, -0.45];
     switchLeverPivot.rotation.z = leverTargets[selectedSwitchIdx] ?? 0;
+    semaphorePivot.rotation.z = semAngles[selectedSwitchIdx] ?? 0.12;
   }
 
   function updateLandmarkLights(nowSec: number, dt: number) {
     const allDone = deliveredState.every(Boolean);
-    if (clockSpinBoost > 0) {
-      clockSpinBoost = Math.max(0, clockSpinBoost - dt);
-    }
+    if (clockSpinBoost > 0) clockSpinBoost = Math.max(0, clockSpinBoost - dt);
+    if (bellSwingTimer > 0) bellSwingTimer = Math.max(0, bellSwingTimer - dt);
+    if (bakeryOvenSurge > 0) bakeryOvenSurge = Math.max(0, bakeryOvenSurge - dt);
+    if (lodgeHearthSurge > 0) lodgeHearthSurge = Math.max(0, lodgeHearthSurge - dt);
+
     const clockSpeed = (deliveredState[1] ? 0.36 : 0.16) + (reducedMotion ? 0 : clockSpinBoost * 2.8);
     clockAngleAccum += dt * clockSpeed;
 
@@ -3001,23 +3326,56 @@ export function mountVillageScene(
       const clickFlash = lm.pulseTimer > 0 ? Math.sin(lm.pulseTimer * Math.PI * 3.0) * 0.5 + 0.5 : 0;
       const pulse = Math.sin(nowSec * 2.1 + idx * 1.4) * 0.06;
 
+      // Extra warm bakery oven surge on Track A
+      const ovenBoost =
+        lm.id === "a" && bakeryOvenSurge > 0
+          ? clamp01(bakeryOvenSurge / 2.2) * (0.95 + Math.sin(nowSec * 9.0) * 0.22)
+          : 0;
+
+      // Extra crackling cedar hearth surge on Track C
+      const hearthFlicker =
+        0.5 + 0.32 * Math.sin(nowSec * 11.5) + 0.18 * Math.cos(nowSec * 19.3);
+      const hearthBoost =
+        lm.id === "c" && lodgeHearthSurge > 0
+          ? clamp01(lodgeHearthSurge / 2.4) * (1.1 + hearthFlicker * 0.55)
+          : 0;
+
       const targetWin =
         (done ? 1.52 + (allDone ? 0.25 : 0) : lm.baseIntensity) +
         pulse +
-        clickFlash * 0.85;
+        clickFlash * 0.65 +
+        ovenBoost +
+        hearthBoost * 0.7;
       for (const wm of lm.windowMats) {
         wm.emissiveIntensity = targetWin;
       }
 
       lm.porchLight.intensity =
-        (done ? 3.2 + (allDone ? 0.65 : 0) : 1.85) + clickFlash * 2.2;
+        (done ? 3.2 + (allDone ? 0.65 : 0) : 1.85) +
+        clickFlash * 1.8 +
+        ovenBoost * 2.2 +
+        hearthBoost * 1.6;
       lm.porchLanternMat.emissiveIntensity =
-        (done ? 2.45 : 1.45) + clickFlash * 1.85;
+        (done ? 2.45 : 1.45) + clickFlash * 1.6 + ovenBoost * 0.8;
       lm.deliveredParcel.visible = done;
 
+      if (lm.hearthLight) {
+        lm.hearthLight.intensity =
+          (done ? 1.25 : 0.45) + hearthFlicker * 0.35 + hearthBoost * 3.4;
+      }
+
+      if (lm.bellPivot) {
+        if (!reducedMotion && bellSwingTimer > 0) {
+          const decay = clamp01(bellSwingTimer / 3.2);
+          lm.bellPivot.rotation.z = Math.sin(nowSec * 10.5) * 0.48 * decay;
+        } else {
+          lm.bellPivot.rotation.z *= 0.88;
+        }
+      }
+
       // Subtle playful celebratory bounce when clicked!
-      if (!reducedMotion && lm.pulseTimer > 1.85) {
-        const b = (lm.pulseTimer - 1.85) / 0.55;
+      if (!reducedMotion && lm.pulseTimer > 2.05) {
+        const b = (lm.pulseTimer - 2.05) / 0.55;
         lm.group.position.y = lm.baseY + Math.sin(b * Math.PI) * 0.12;
       } else {
         lm.group.position.y = lm.baseY;
@@ -3119,19 +3477,116 @@ export function mountVillageScene(
     const targetFinale = allDone ? 1 : 0;
     finaleMix += (targetFinale - finaleMix) * Math.min(1, dt * 2.2);
 
-    if (flurryTimer > 0) {
-      flurryTimer = Math.max(0, flurryTimer - dt);
-    }
-    const flurryMix = clamp01(flurryTimer / 1.2);
+    if (flurryTimer > 0) flurryTimer = Math.max(0, flurryTimer - dt);
+    if (snowmanSpinTimer > 0) snowmanSpinTimer = Math.max(0, snowmanSpinTimer - dt);
+    if (treeWaveTimer > 0) treeWaveTimer = Math.max(0, treeWaveTimer - dt);
+    if (whistleTimer > 0) whistleTimer = Math.max(0, whistleTimer - dt);
+    if (manualFireworksTimer > 0) manualFireworksTimer = Math.max(0, manualFireworksTimer - dt);
+    if (switchSnapTimer > 0) switchSnapTimer = Math.max(0, switchSnapTimer - dt);
+    const flurryMix = clamp01(flurryTimer / 1.6);
 
-    // Subtle festive snowglobe wobble during initial shake of a Snow Flurry!
-    if (!reducedMotion && flurryTimer > 3.6) {
-      const shakePhase = (flurryTimer - 3.6) / 1.0;
-      dioramaRoot.rotation.z = Math.sin(nowSec * 22) * 0.016 * shakePhase;
-      dioramaRoot.rotation.x = Math.cos(nowSec * 19) * 0.012 * shakePhase;
+    // Smooth atmospheric Sky Mood transitions (Midnight Aurora / Starlight Frost / Golden Alpenglow)
+    const moodCfg = SKY_MOOD_CONFIGS[currentSkyMood];
+    const moodAlpha = Math.min(1, dt * 2.4);
+    (scene.background as THREE.Color).lerp(moodCfg.bg, moodAlpha);
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.lerp(moodCfg.fog, moodAlpha);
+    }
+    skyDomeMat.color.lerp(moodCfg.skyTint, moodAlpha);
+    hemiLight.color.lerp(moodCfg.hemiSky, moodAlpha);
+    hemiLight.groundColor.lerp(moodCfg.hemiGround, moodAlpha);
+    hemiLight.intensity += (moodCfg.hemiIntensity - hemiLight.intensity) * moodAlpha;
+    moonKey.color.lerp(moodCfg.moonColor, moodAlpha);
+    moonKey.intensity += (moodCfg.moonIntensity - moonKey.intensity) * moodAlpha;
+    warmRim.color.lerp(moodCfg.rimColor, moodAlpha);
+    warmRim.intensity += (moodCfg.rimIntensity - warmRim.intensity) * moodAlpha;
+    snowMat.color.lerp(moodCfg.snowColor, moodAlpha);
+
+    // Tactile damped snowglobe jostle during initial shake of a Snow Flurry!
+    if (!reducedMotion && flurryTimer > 3.9) {
+      const shakePhase = (flurryTimer - 3.9) / 1.3;
+      dioramaRoot.rotation.z = Math.sin(nowSec * 24) * 0.024 * shakePhase;
+      dioramaRoot.rotation.x = Math.cos(nowSec * 20) * 0.017 * shakePhase;
+      dioramaRoot.position.y = Math.sin(nowSec * 30) * 0.045 * shakePhase;
     } else {
-      dioramaRoot.rotation.z *= 0.85;
-      dioramaRoot.rotation.x *= 0.85;
+      dioramaRoot.rotation.z *= 0.84;
+      dioramaRoot.rotation.x *= 0.84;
+      dioramaRoot.position.y *= 0.84;
+    }
+
+    // Gliding ice skaters tracing a smooth figure-eight on the frozen millpond
+    for (const sk of pondSkaters) {
+      const t = (reducedMotion ? 0.4 : nowSec * sk.speed) + sk.phase;
+      const sx = Math.sin(t) * sk.rx;
+      const sz = Math.sin(2 * t) * sk.rz;
+      const dx = Math.cos(t) * sk.rx * sk.speed;
+      const dz = 2 * Math.cos(2 * t) * sk.rz * sk.speed;
+      sk.group.position.x = sx;
+      sk.group.position.z = sz;
+      sk.group.rotation.y = Math.atan2(dx, dz);
+      sk.group.rotation.z = reducedMotion ? 0 : Math.sin(t * 2) * 0.09;
+    }
+
+    // Playful Snowman spin & cheerful top-hat tip/bob when clicked
+    if (!reducedMotion && snowmanSpinTimer > 0) {
+      const p = 1 - snowmanSpinTimer / 2.0;
+      const spinEase = easeOutCubic(p);
+      snowman.rotation.y = snowmanBaseRotY + spinEase * Math.PI * 2;
+      snowman.position.y = 0.04 + Math.sin(p * Math.PI * 2) * 0.06 * (1 - p);
+      const hatArc = Math.sin(p * Math.PI);
+      snowmanHatPivot.position.y = 0.88 + hatArc * 0.14;
+      snowmanHatPivot.rotation.z = -0.10 - hatArc * 0.34;
+      snowmanHatPivot.rotation.x = hatArc * 0.16;
+    } else {
+      snowman.rotation.y = snowmanBaseRotY;
+      snowman.position.y = 0.04;
+      snowmanHatPivot.position.y = 0.88;
+      snowmanHatPivot.rotation.z = -0.10;
+      snowmanHatPivot.rotation.x = 0;
+    }
+
+    // Locomotive whistle headlamp pulse + gentle brass boiler chuff vibration
+    if (whistleTimer > 0) {
+      const wp = clamp01(whistleTimer / 1.55);
+      const pulse = Math.sin(wp * Math.PI * 3.0) * 0.5 + 0.5;
+      headLight.intensity = 2.35 + wp * (2.6 + pulse * 1.4);
+      lampLensMat.emissiveIntensity = 2.6 + wp * 2.8;
+      beamMat.opacity = 0.042 + wp * 0.075;
+    } else {
+      headLight.intensity = 2.35;
+      lampLensMat.emissiveIntensity = 2.6;
+      beamMat.opacity = 0.042;
+    }
+
+    // Switch stand brass lantern sparkle pulse on click
+    if (switchSnapTimer > 0) {
+      const sp = clamp01(switchSnapTimer / 0.45);
+      switchLampMat.emissiveIntensity = 2.0 + sp * 2.2;
+      switchLight.intensity = 1.35 + sp * 1.6;
+    } else {
+      switchLampMat.emissiveIntensity = 2.0;
+      switchLight.intensity = 1.35;
+    }
+
+    // Expanding Clocktower golden chime halo rings
+    for (const h of chimeHalos) {
+      if (!h.active) continue;
+      if (h.delay > 0) {
+        h.delay -= dt;
+        continue;
+      }
+      h.mesh.visible = true;
+      h.age += dt;
+      if (h.age >= h.life) {
+        h.active = false;
+        h.mesh.visible = false;
+        h.mat.opacity = 0;
+        continue;
+      }
+      const u = h.age / h.life;
+      const scale = 0.8 + easeOutCubic(u) * 4.4;
+      h.mesh.scale.set(scale, 1, scale);
+      h.mat.opacity = (1 - u) * (1 - u) * 0.72;
     }
 
     // 1. Update Train Trip & Parcel Delivery Arc
@@ -3324,6 +3779,32 @@ export function mountVillageScene(
           Math.sin(nowSec * twinkleFreq + b.phase) * (0.35 + finaleMix * 0.35);
       }
 
+      // Grand Tree 4-mode interactive light show + upward shimmer wave
+      const activeTreeMode = TREE_LIGHT_MODES[treeLightModeIdx];
+      const activeTreePal = TREE_PALETTES[activeTreeMode];
+      const waveU = treeWaveTimer > 0 ? 1 - treeWaveTimer / 1.65 : -1;
+      for (const tb of treeBulbs) {
+        const palIdx =
+          activeTreeMode === "golden"
+            ? (tb.index + Math.floor(nowSec * 3.2)) % activeTreePal.length
+            : tb.index % activeTreePal.length;
+        treeBulbTmpColor.setHex(activeTreePal[palIdx]);
+        tb.mat.emissive.lerp(treeBulbTmpColor, Math.min(1, dt * 8.5));
+
+        const waveBoost =
+          waveU >= 0 ? Math.max(0, 1 - Math.abs(tb.u - waveU) * 4.5) * 2.4 : 0;
+        const modeTwinkle =
+          activeTreeMode === "peppermint"
+            ? Math.sin(nowSec * 4.4 + tb.index * 1.4) * 0.55
+            : activeTreeMode === "aurora"
+              ? Math.sin(nowSec * 3.2 - tb.u * 9.0) * 0.5
+              : activeTreeMode === "golden"
+                ? Math.sin(nowSec * 5.0 - tb.u * 12.0) * 0.55
+                : Math.sin(nowSec * twinkleFreq + tb.phase) * (0.35 + finaleMix * 0.35);
+        tb.mat.emissiveIntensity =
+          1.45 + finaleMix * 0.85 + flurryMix * 0.4 + modeTwinkle + waveBoost;
+      }
+
       for (const pl of lamppostLights) {
         pl.intensity = 1.75 + finaleMix * 1.1;
       }
@@ -3341,12 +3822,16 @@ export function mountVillageScene(
           posAttr.setY(i, ar.baseY[i] + lift);
         }
         posAttr.needsUpdate = true;
-        ar.mat.opacity = 0.22 + finaleMix * 0.34 + flurryMix * 0.12 + Math.sin(nowSec * 0.9 + ar.phase) * 0.04;
+        ar.mat.opacity =
+          moodCfg.auroraOpacity +
+          finaleMix * 0.32 +
+          flurryMix * 0.12 +
+          Math.sin(nowSec * 0.9 + ar.phase) * 0.04;
       }
 
-      // 3D Snowfall + Swirling Snow Flurry Vortex!
-      snowPointsMat.size = 0.24 + flurryMix * 0.14;
-      snowPointsMat.opacity = 0.78 + flurryMix * 0.2;
+      // 3D Snowfall + Lively Swirling Snowglobe Blizzard Vortex!
+      snowPointsMat.size = 0.24 + flurryMix * 0.18;
+      snowPointsMat.opacity = 0.78 + flurryMix * 0.22;
       const spAttr = snowPointsGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < snowCount; i++) {
         let sx = spAttr.getX(i);
@@ -3354,15 +3839,21 @@ export function mountVillageScene(
         let sz = spAttr.getZ(i);
 
         if (flurryMix > 0.02) {
-          // Swirl snowflakes in a magical snowglobe vortex around the village!
-          const swirlAngle = dt * 1.85 * flurryMix;
+          // Swirl snowflakes in a lively snowglobe blizzard vortex with rising turbulence!
+          const distR = Math.hypot(sx, sz) + 0.5;
+          const swirlAngle = dt * (2.35 + 4.0 / distR) * flurryMix;
           const cosA = Math.cos(swirlAngle);
           const sinA = Math.sin(swirlAngle);
           const rx = sx * cosA - sz * sinA;
           const rz = sx * sinA + sz * cosA;
-          sx = rx + Math.sin(nowSec * 3.1 + i) * 1.1 * flurryMix * dt;
-          sz = rz + Math.cos(nowSec * 2.8 + i) * 1.1 * flurryMix * dt;
-          sy += (snowVel[i * 3 + 1] * (1 + flurryMix * 1.4) + Math.sin(nowSec * 4 + i) * 0.9 * flurryMix) * dt;
+          sx = rx + Math.sin(nowSec * 3.8 + i * 0.7) * 1.65 * flurryMix * dt;
+          sz = rz + Math.cos(nowSec * 3.4 + i * 0.7) * 1.65 * flurryMix * dt;
+          const updraft = (flurryTimer > 3.5 ? 1.7 : -0.3) * flurryMix;
+          sy +=
+            (snowVel[i * 3 + 1] * (1 + flurryMix * 1.2) +
+              updraft +
+              Math.sin(nowSec * 4.5 + i) * 1.15 * flurryMix) *
+            dt;
         } else {
           sx += (snowVel[i * 3] + Math.sin(nowSec * 0.6 + i) * 0.15) * dt;
           sy += snowVel[i * 3 + 1] * dt;
@@ -3380,13 +3871,13 @@ export function mountVillageScene(
       }
       spAttr.needsUpdate = true;
 
-      // Dazzling 3D Finale Fireworks erupting over the alpine valley!
-      if (allDone) {
+      // Dazzling 3D Aerial Fireworks (both on-demand anytime & during 3/3 finale!)
+      if (allDone || manualFireworksTimer > 0) {
         fwLaunchTimer -= dt;
         if (fwLaunchTimer <= 0) {
           launchFireworkBurst();
-          if (Math.random() > 0.45) launchFireworkBurst();
-          fwLaunchTimer = 0.85 + Math.random() * 0.45;
+          if (Math.random() > 0.4) launchFireworkBurst();
+          fwLaunchTimer = manualFireworksTimer > 0 ? 0.68 : 0.85 + Math.random() * 0.45;
         }
       }
       for (const fw of fireworkSparks) {
@@ -3420,9 +3911,15 @@ export function mountVillageScene(
         gpAttr.needsUpdate = true;
       }
     } else {
+      const activeTreeMode = TREE_LIGHT_MODES[treeLightModeIdx];
+      const activeTreePal = TREE_PALETTES[activeTreeMode];
+      for (const tb of treeBulbs) {
+        tb.mat.emissive.setHex(activeTreePal[tb.index % activeTreePal.length]);
+        tb.mat.emissiveIntensity = 1.45 + finaleMix * 0.7;
+      }
       goldMat.opacity = Math.max(finaleMix * 0.65, flurryMix * 0.55);
       for (const ar of auroraRibbons) {
-        ar.mat.opacity = 0.22 + finaleMix * 0.28 + flurryMix * 0.12;
+        ar.mat.opacity = moodCfg.auroraOpacity + finaleMix * 0.28 + flurryMix * 0.12;
       }
     }
 
@@ -3529,9 +4026,24 @@ export function mountVillageScene(
     setActiveConsignmentColor(accentHex: string) {
       activeParcelWrapMat.color.set(accentHex);
     },
+    setSkyMood(mood: SkyMood) {
+      currentSkyMood = mood;
+    },
+    cycleTreeLightMode() {
+      return cycleTreeLightModeInternal();
+    },
+    triggerLocomotiveWhistle() {
+      triggerLocomotiveWhistleInternal();
+    },
+    triggerFireworksShow() {
+      manualFireworksTimer = 4.2;
+      fwLaunchTimer = 0.62;
+      launchFireworkBurst();
+      launchFireworkBurst();
+    },
     triggerSnowFlurry() {
-      flurryTimer = 4.6;
-      triggerSparkleBurst(new THREE.Vector3(0, 3.6, -1.35), 26);
+      flurryTimer = 5.2;
+      triggerSparkleBurst(new THREE.Vector3(0, 3.6, -1.35), 28, 0xdcf4ff, 0xffe89e);
     },
     triggerLandmarkEffect(id: SwitchId) {
       triggerLandmarkPlayfulEffect(id);

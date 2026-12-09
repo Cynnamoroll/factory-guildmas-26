@@ -27,6 +27,7 @@ export default function ParcelPreview() {
   const toastTimerRef = useRef<number | undefined>(undefined);
 
   const [webglReady, setWebglReady] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
   const [phase, setPhase] = useState<DispatchPhase>("ready");
   const [activePreset, setActivePreset] = useState<CameraPreset | null>("workshop");
   const [mood, setMood] = useState<LightingMood>("hearth");
@@ -92,10 +93,19 @@ export default function ParcelPreview() {
           },
         });
         sceneRef.current = handle;
-        setWebglReady(Boolean(handle));
+        if (handle) {
+          setWebglReady(true);
+          setWebglFailed(false);
+        } else {
+          setWebglReady(false);
+          setWebglFailed(true);
+        }
       })
       .catch(() => {
-        if (active) setWebglReady(false);
+        if (active) {
+          setWebglReady(false);
+          setWebglFailed(true);
+        }
       });
 
     const onMotionChange = () => {
@@ -111,6 +121,7 @@ export default function ParcelPreview() {
       sceneRef.current?.dispose();
       sceneRef.current = undefined;
       setWebglReady(false);
+      setWebglFailed(true);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -215,13 +226,14 @@ export default function ParcelPreview() {
       data-flurry={flurryActive}
       aria-label="Stop I: Last Parcel interactive 3D Christmas Freight Workshop"
     >
-      {/* Full-Bleed 100vw x 100vh Non-WebGL Open Workshop SVG Fallback (zero closed shutter) */}
-      <svg
-        className={styles.fallbackSvg}
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-      >
+      {/* Full-Bleed 100vw x 100vh Non-WebGL Open Workshop SVG Fallback (only if WebGL is unavailable or lost) */}
+      {webglFailed && (
+        <svg
+          className={styles.fallbackSvg}
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
+        >
         <defs>
           <linearGradient id="ws3-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={mood === "frost" ? "#041026" : "#07111e"} />
@@ -262,6 +274,7 @@ export default function ParcelPreview() {
           <rect x="534" y="472" width="66" height="32" fill="#f4e6c7" />
         </g>
       </svg>
+      )}
 
       {/* Live Edge-to-Edge 100vw x 100vh Three.js Christmas Freight Workshop Canvas */}
       <canvas
@@ -429,7 +442,7 @@ export default function ParcelPreview() {
             </div>
           )}
 
-          <div className={styles.dockDivider} aria-hidden="true" />
+          {webglReady && <div className={styles.dockDivider} aria-hidden="true" />}
 
           <div className={styles.pillGroup} role="group" aria-label="Workshop lighting and weather">
             <button

@@ -445,7 +445,8 @@ function buildEvergreenTimberArch(glowTex: THREE.Texture): {
   const pineconeMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.85 });
 
   // Grand overhead alpine timber beam spanning the upper foreground vista
-  const beamSpan = 13.8;
+  // Wide 16.8 span keeps both side posts cleanly outside hero & Locomotive camera corridors
+  const beamSpan = 16.8;
   const beamY = 6.32;
 
   const topBeam = new THREE.Mesh(
@@ -530,7 +531,7 @@ function buildEvergreenTimberArch(glowTex: THREE.Texture): {
   }
 
   // Lush multi-strand evergreen garland swag beneath the timber beam
-  const swagCount = 46;
+  const swagCount = 56;
   const swagY = (t: number) =>
     beamY - 0.28 - Math.sin(t * Math.PI) * 0.55 - Math.sin(t * Math.PI * 3) * 0.08;
 
@@ -694,14 +695,22 @@ function buildEvergreenTimberArch(glowTex: THREE.Texture): {
   return { archGroup, ornaments, fairyBulbs };
 }
 
-function buildSteamExpress(glowTex: THREE.Texture): {
+interface TrainConsist {
   trainGroup: THREE.Group;
+  cars: Array<{
+    group: THREE.Group;
+    arcOffset: number;
+    halfWheelbase: number;
+  }>;
+  loco: THREE.Group;
   wheels: THREE.Object3D[];
   connectingRods: THREE.Object3D[];
   headlampLight: THREE.SpotLight;
   headlampTarget: THREE.Object3D;
   chimneyLocalOrigin: THREE.Vector3;
-} {
+}
+
+function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
   const trainGroup = new THREE.Group();
   const wheels: THREE.Object3D[] = [];
   const connectingRods: THREE.Object3D[] = [];
@@ -1185,12 +1194,19 @@ function buildSteamExpress(glowTex: THREE.Texture): {
   }
   trainGroup.add(tender);
 
+  // Brass drawbar linking tender cleanly to locomotive cab on curves
+  const tenderCoupler = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.14, 0.24), brassMat);
+  tenderCoupler.position.set(1.78, 0.64, 0);
+  tender.add(tenderCoupler);
+
   // === 3. THREE ILLUMINATED PULLMAN PASSENGER CARRIAGES ===
+  const carriages: THREE.Group[] = [];
   const carriageXs = [-7.05, -12.75, -18.45];
   for (let idx = 0; idx < carriageXs.length; idx++) {
     const cx = carriageXs[idx];
     const car = new THREE.Group();
     car.position.x = cx;
+    carriages.push(car);
 
     const carChassis = new THREE.Mesh(new RoundedBoxGeometry(5.1, 0.34, 1.76, 2, 0.05), ironMat);
     carChassis.position.y = 0.58;
@@ -1285,9 +1301,18 @@ function buildSteamExpress(glowTex: THREE.Texture): {
     c.userData.isTrain = true;
   });
 
-  const chimneyLocalOrigin = new THREE.Vector3(2.8 + 2.35, 3.66, 0);
+  const chimneyLocalOrigin = new THREE.Vector3(2.35, 3.66, 0);
+  const cars: TrainConsist["cars"] = [
+    { group: loco, arcOffset: 0, halfWheelbase: 1.75 },
+    { group: tender, arcOffset: 4.98, halfWheelbase: 0.95 },
+    { group: carriages[0], arcOffset: 10.05, halfWheelbase: 1.55 },
+    { group: carriages[1], arcOffset: 15.8, halfWheelbase: 1.55 },
+    { group: carriages[2], arcOffset: 21.55, halfWheelbase: 1.55 },
+  ];
   return {
     trainGroup,
+    cars,
+    loco,
     wheels,
     connectingRods,
     headlampLight,
@@ -1340,7 +1365,7 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
     emissiveIntensity: 0.3,
   });
 
-  const span = 62;
+  const span = 49;
   const deck = new THREE.Mesh(new RoundedBoxGeometry(span, 0.74, 3.55, 2, 0.08), stoneMat);
   deck.position.set(0, -0.37, 0);
   viaduct.add(deck);
@@ -1360,8 +1385,8 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
     snowCap.position.set(0, 0.4, z);
     viaduct.add(snowCap);
 
-    // Wrought-iron parapet railings
-    for (let x = -30; x <= 30; x += 2.5) {
+    // Wrought-iron parapet railings across the exposed hero span
+    for (let x = -22.5; x <= 22.5; x += 2.5) {
       const fencePost = new THREE.Mesh(
         new THREE.CylinderGeometry(0.028, 0.034, 0.52, 8),
         ironDarkMat
@@ -1369,20 +1394,20 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
       fencePost.position.set(x, 0.72, z);
       viaduct.add(fencePost);
     }
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.05, 0.06), ironDarkMat);
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(46.5, 0.05, 0.06), ironDarkMat);
     topRail.position.set(0, 0.99, z);
     viaduct.add(topRail);
-    const midRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.032, 0.05), ironDarkMat);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(46.5, 0.032, 0.05), ironDarkMat);
     midRail.position.set(0, 0.72, z);
     viaduct.add(midRail);
   }
 
   // Pillow snowdrifts heaped along both parapets
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 12; i++) {
     const drift = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), snowLedgeMat);
     drift.scale.set(1.6, 0.42, 0.8);
     drift.position.set(
-      -28 + ((i * 4.3) % 56),
+      -21.5 + ((i * 3.9) % 43),
       0.52,
       (i % 2 === 0 ? 1.62 : -1.62) + Math.sin(i * 2.1) * 0.05
     );
@@ -1390,14 +1415,14 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
   }
 
   // Translucent crystal icicles hanging beneath the front cornice
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 18; i++) {
     const h = 0.4 + Math.abs(Math.sin(i * 3.7)) * 0.65;
     const icicle = new THREE.Mesh(
       new THREE.ConeGeometry(0.05 + Math.abs(Math.sin(i * 1.9)) * 0.045, h, 8),
       icicleMat
     );
     icicle.rotation.x = Math.PI;
-    icicle.position.set(-29 + i * 2.75 + Math.sin(i * 5.3) * 0.5, -0.74 - h / 2 + 0.04, 1.72);
+    icicle.position.set(-22 + i * 2.55 + Math.sin(i * 5.3) * 0.4, -0.74 - h / 2 + 0.04, 1.72);
     viaduct.add(icicle);
   }
 
@@ -1425,43 +1450,45 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
     capitalHigh.position.set(px, -0.7, 0);
     viaduct.add(capitalHigh);
 
-    // Vintage lamp posts on far parapet
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.075, 2.35, 10),
-      ironDarkMat
-    );
-    post.position.set(px, 1.48, -1.58);
-    viaduct.add(post);
+    // Vintage lamp posts on far parapet (keep outer tunnel-portal piers clear)
+    if (Math.abs(px) < 22) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.075, 2.35, 10),
+        ironDarkMat
+      );
+      post.position.set(px, 1.48, -1.58);
+      viaduct.add(post);
 
-    const lantern = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.15, 0.11, 0.32, 6),
-      new THREE.MeshStandardMaterial({
-        color: 0xfff3c8,
-        emissive: 0xffb34b,
-        emissiveIntensity: 2.5,
-        roughness: 0.14,
-      })
-    );
-    lantern.position.set(px, 2.75, -1.58);
-    viaduct.add(lantern);
+      const lantern = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.11, 0.32, 6),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff3c8,
+          emissive: 0xffb34b,
+          emissiveIntensity: 2.5,
+          roughness: 0.14,
+        })
+      );
+      lantern.position.set(px, 2.75, -1.58);
+      viaduct.add(lantern);
 
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 6), brassMat);
-    cap.position.set(px, 2.98, -1.58);
-    viaduct.add(cap);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 6), brassMat);
+      cap.position.set(px, 2.98, -1.58);
+      viaduct.add(cap);
 
-    const lampHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glowTex,
-        color: 0xffc062,
-        transparent: true,
-        opacity: 0.76,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    lampHalo.scale.set(2.0, 2.0, 1);
-    lampHalo.position.set(px, 2.75, -1.52);
-    viaduct.add(lampHalo);
+      const lampHalo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffc062,
+          transparent: true,
+          opacity: 0.76,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      lampHalo.scale.set(2.0, 2.0, 1);
+      lampHalo.position.set(px, 2.75, -1.52);
+      viaduct.add(lampHalo);
+    }
   }
 
   for (let i = 0; i < pierXs.length - 1; i++) {
@@ -1519,18 +1546,761 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
     viaduct.add(spandrel);
   }
 
-  for (let x = -30; x <= 30; x += 0.68) {
-    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 2.2), tieMat);
-    tie.position.set(x, 0.04, 0);
-    viaduct.add(tie);
-  }
-  for (const rz of [-0.76, 0.76]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.1, 0.08), railMat);
-    rail.position.set(0, 0.12, rz);
-    viaduct.add(rail);
-  }
+  // Continuous iron rails and timber sleepers are laid along the full closed alpine spline
+  void tieMat;
+  void railMat;
 
   return viaduct;
+}
+
+const EAST_TUNNEL_RANGE: readonly [number, number] = [0.146, 0.296];
+const WEST_TUNNEL_RANGE: readonly [number, number] = [0.704, 0.854];
+
+function wrapUnit(u: number): number {
+  return ((u % 1) + 1) % 1;
+}
+
+function smoothstep01(t: number): number {
+  const c = THREE.MathUtils.clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/** Smooth 0..1 proximity weight for East & West alpine stone tunnel galleries. */
+function getTunnelFactor(u: number, ramp = 0.056): number {
+  const w = wrapUnit(u);
+  const weightFor = ([a, b]: readonly [number, number]) => {
+    if (w >= a && w <= b) return 1;
+    if (w < a && w > a - ramp) return smoothstep01((w - (a - ramp)) / ramp);
+    if (w > b && w < b + ramp) return smoothstep01((b + ramp - w) / ramp);
+    return 0;
+  };
+  return Math.max(weightFor(EAST_TUNNEL_RANGE), weightFor(WEST_TUNNEL_RANGE));
+}
+
+function isInsideTunnelU(u: number, pad = 0.004): boolean {
+  const w = wrapUnit(u);
+  return (
+    (w >= EAST_TUNNEL_RANGE[0] - pad && w <= EAST_TUNNEL_RANGE[1] + pad) ||
+    (w >= WEST_TUNNEL_RANGE[0] - pad && w <= WEST_TUNNEL_RANGE[1] + pad)
+  );
+}
+
+/**
+ * Builds the 100% physically continuous closed oval alpine railway loop:
+ * - Front hero straight along z = 0 (x = -23..+23) across the stone viaduct
+ * - Smooth R = 11 East & West alpine curves through vaulted stone tunnel galleries
+ * - Back moonlit alpine canyon pass at z = -22 overlooking the valley & frozen river
+ */
+function createAlpineLoopCurve(): {
+  trackCurve: THREE.CatmullRomCurve3;
+  loopLength: number;
+} {
+  const halfStraight = 23.0;
+  const radius = 11.0;
+  const pts: THREE.Vector3[] = [];
+
+  // Front straight East half: (0, 0) -> (+23, 0)
+  for (let x = 0; x < halfStraight; x += 2.3) {
+    pts.push(new THREE.Vector3(x, 0, 0));
+  }
+  // East semicircle: (+23, 0) -> (+34, -11) -> (+23, -22)
+  const arcSteps = 14;
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = (i / arcSteps) * Math.PI;
+    pts.push(
+      new THREE.Vector3(
+        halfStraight + Math.sin(a) * radius,
+        0,
+        -radius + Math.cos(a) * radius
+      )
+    );
+  }
+  // Back alpine pass straight: (+23, -22) -> (-23, -22)
+  for (let x = halfStraight - 2.3; x > -halfStraight; x -= 2.3) {
+    pts.push(new THREE.Vector3(x, 0, -radius * 2));
+  }
+  // West semicircle: (-23, -22) -> (-34, -11) -> (-23, 0)
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = (i / arcSteps) * Math.PI;
+    pts.push(
+      new THREE.Vector3(
+        -halfStraight - Math.sin(a) * radius,
+        0,
+        -radius - Math.cos(a) * radius
+      )
+    );
+  }
+  // Front straight West half: (-23, 0) -> (0, 0)
+  for (let x = -halfStraight + 2.3; x < -0.5; x += 2.3) {
+    pts.push(new THREE.Vector3(x, 0, 0));
+  }
+
+  const trackCurve = new THREE.CatmullRomCurve3(pts, true, "centripetal");
+  trackCurve.arcLengthDivisions = 640;
+  const loopLength = trackCurve.getLength();
+  return { trackCurve, loopLength };
+}
+
+/** Computes centerline point, unit horizontal tangent, and outward horizontal normal. */
+function sampleLoopFrame(
+  trackCurve: THREE.CatmullRomCurve3,
+  u: number,
+  posOut: THREE.Vector3,
+  tanOut: THREE.Vector3,
+  outNormOut: THREE.Vector3
+) {
+  const w = wrapUnit(u);
+  trackCurve.getPointAt(w, posOut);
+  trackCurve.getTangentAt(w, tanOut);
+  tanOut.y = 0;
+  tanOut.normalize();
+  // Outward normal for the counter-clockwise oval (+X on front -> +Z outward)
+  outNormOut.set(-tanOut.z, 0, tanOut.x);
+}
+
+/**
+ * Builds a swept quad-strip BufferGeometry along trackCurve[uStart..uEnd] from a 2D cross-section
+ * profile of [lateralOffset, y] pairs.
+ */
+function buildSweptStripGeometry(
+  trackCurve: THREE.CatmullRomCurve3,
+  uStart: number,
+  uEnd: number,
+  steps: number,
+  profile: Array<[number, number]>,
+  flipWinding = false
+): THREE.BufferGeometry {
+  const pCount = profile.length;
+  const positions = new Float32Array((steps + 1) * pCount * 3);
+  const pos = new THREE.Vector3();
+  const tan = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+
+  for (let i = 0; i <= steps; i++) {
+    const u = THREE.MathUtils.lerp(uStart, uEnd, i / steps);
+    sampleLoopFrame(trackCurve, u, pos, tan, norm);
+    for (let k = 0; k < pCount; k++) {
+      const [lat, py] = profile[k];
+      const idx = (i * pCount + k) * 3;
+      positions[idx] = pos.x + norm.x * lat;
+      positions[idx + 1] = py;
+      positions[idx + 2] = pos.z + norm.z * lat;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let i = 0; i < steps; i++) {
+    for (let k = 0; k < pCount - 1; k++) {
+      const a = i * pCount + k;
+      const b = (i + 1) * pCount + k;
+      const c = (i + 1) * pCount + (k + 1);
+      const d = i * pCount + (k + 1);
+      if (flipWinding) {
+        indices.push(a, c, b, a, d, c);
+      } else {
+        indices.push(a, b, c, a, c, d);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Lays continuous iron rails, instanced timber sleepers, curved alpine stone roadbed,
+ * snow-capped embankments, back-river viaduct piers, and warm wayside lanterns around the loop.
+ */
+function buildClosedRailwayInfrastructure(
+  trackCurve: THREE.CatmullRomCurve3,
+  loopLength: number,
+  glowTex: THREE.Texture
+): THREE.Group {
+  const infra = new THREE.Group();
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x26363e,
+    roughness: 0.9,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const stoneTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x3f5560,
+    roughness: 0.82,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const snowSlopeMat = new THREE.MeshStandardMaterial({
+    color: 0xcfe0e7,
+    roughness: 0.84,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  const snowCapMat = new THREE.MeshStandardMaterial({
+    color: 0xeaf3f6,
+    roughness: 0.74,
+    side: THREE.DoubleSide,
+  });
+  const tieMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.95 });
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0xc5d4db,
+    metalness: 0.9,
+    roughness: 0.22,
+  });
+  const ironDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x162226,
+    metalness: 0.7,
+    roughness: 0.4,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd8a852,
+    metalness: 0.86,
+    roughness: 0.26,
+  });
+
+  // 1. Continuous closed dark-iron twin rails around the entire alpine loop
+  const railSampleCount = 160;
+  const pos = new THREE.Vector3();
+  const tan = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+  for (const offset of [-0.76, 0.76]) {
+    const railPts: THREE.Vector3[] = [];
+    for (let i = 0; i < railSampleCount; i++) {
+      sampleLoopFrame(trackCurve, i / railSampleCount, pos, tan, norm);
+      railPts.push(
+        new THREE.Vector3(pos.x + norm.x * offset, 0.115, pos.z + norm.z * offset)
+      );
+    }
+    const railCurve = new THREE.CatmullRomCurve3(railPts, true, "centripetal");
+    const railGeo = new THREE.TubeGeometry(railCurve, 360, 0.052, 6, true);
+    infra.add(new THREE.Mesh(railGeo, railMat));
+  }
+
+  // 2. Instanced timber sleepers along the entire closed loop (1 draw call)
+  const sleeperCount = Math.round(loopLength / 0.68);
+  const sleeperGeo = new THREE.BoxGeometry(0.22, 0.08, 2.2);
+  const sleeperInst = new THREE.InstancedMesh(sleeperGeo, tieMat, sleeperCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < sleeperCount; i++) {
+    sampleLoopFrame(trackCurve, i / sleeperCount, pos, tan, norm);
+    dummy.position.set(pos.x, 0.04, pos.z);
+    dummy.rotation.set(0, Math.atan2(-tan.z, tan.x), 0);
+    dummy.updateMatrix();
+    sleeperInst.setMatrixAt(i, dummy.matrix);
+  }
+  sleeperInst.instanceMatrix.needsUpdate = true;
+  infra.add(sleeperInst);
+
+  // 3. Continuous swept stone roadbed + ballast deck around the curves & back alpine pass
+  const deckProfile: Array<[number, number]> = [
+    [-2.1, -0.74],
+    [-1.9, 0.0],
+    [1.9, 0.0],
+    [2.1, -0.74],
+  ];
+  const backDeckGeo = buildSweptStripGeometry(
+    trackCurve,
+    0.145,
+    0.855,
+    120,
+    deckProfile
+  );
+  infra.add(new THREE.Mesh(backDeckGeo, stoneMat));
+
+  // Stone ballast retaining skirts sloping to the snowy valley floor on the non-river segments
+  const embankmentProfile: Array<[number, number]> = [
+    [-5.6, -5.05],
+    [-3.1, -2.2],
+    [-1.95, -0.68],
+    [1.95, -0.68],
+    [3.1, -2.2],
+    [5.6, -5.05],
+  ];
+  // East curve & East back shoulder (stops before back frozen river crossing)
+  infra.add(
+    new THREE.Mesh(
+      buildSweptStripGeometry(trackCurve, 0.148, 0.438, 48, embankmentProfile),
+      snowSlopeMat
+    )
+  );
+  // West back shoulder & West curve (resumes after back frozen river crossing)
+  infra.add(
+    new THREE.Mesh(
+      buildSweptStripGeometry(trackCurve, 0.562, 0.852, 48, embankmentProfile),
+      snowSlopeMat
+    )
+  );
+
+  // 4. Open stone viaduct piers & arches carrying the back alpine pass across the frozen river
+  const backPierXs = [-10.5, -3.5, 3.5, 10.5];
+  for (const px of backPierXs) {
+    const pier = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.5, 9.6, 4, 1),
+      stoneMat
+    );
+    pier.rotation.y = Math.PI / 4;
+    pier.position.set(px, -5.3, -22);
+    infra.add(pier);
+
+    const cap = new THREE.Mesh(
+      new RoundedBoxGeometry(2.2, 0.28, 3.85, 2, 0.06),
+      stoneTrimMat
+    );
+    cap.position.set(px, -0.76, -22);
+    infra.add(cap);
+  }
+  for (let i = 0; i < backPierXs.length - 1; i++) {
+    const midX = (backPierXs[i] + backPierXs[i + 1]) / 2;
+    for (const zOff of [-1.52, 1.52]) {
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(2.75, 0.34, 8, 22, Math.PI),
+        stoneTrimMat
+      );
+      arch.position.set(midX, -3.45, -22 + zOff);
+      infra.add(arch);
+    }
+    const spandrel = new THREE.Mesh(
+      new RoundedBoxGeometry(5.5, 1.2, 3.15, 2, 0.06),
+      stoneMat
+    );
+    spandrel.position.set(midX, -1.2, -22);
+    infra.add(spandrel);
+  }
+
+  // 5. Low stone snow-capped parapets along the exposed back alpine canyon pass
+  for (const side of [-1, 1]) {
+    const pLat = side * 1.78;
+    const parapetProfile: Array<[number, number]> = [
+      [pLat - 0.14, 0.0],
+      [pLat - 0.14, 0.42],
+      [pLat + 0.14, 0.42],
+      [pLat + 0.14, 0.0],
+    ];
+    infra.add(
+      new THREE.Mesh(
+        buildSweptStripGeometry(
+          trackCurve,
+          EAST_TUNNEL_RANGE[1] - 0.004,
+          WEST_TUNNEL_RANGE[0] + 0.004,
+          64,
+          parapetProfile
+        ),
+        stoneTrimMat
+      )
+    );
+    const snowRibbonProfile: Array<[number, number]> = [
+      [pLat - 0.18, 0.41],
+      [pLat, 0.54],
+      [pLat + 0.18, 0.41],
+    ];
+    infra.add(
+      new THREE.Mesh(
+        buildSweptStripGeometry(
+          trackCurve,
+          EAST_TUNNEL_RANGE[1] - 0.004,
+          WEST_TUNNEL_RANGE[0] + 0.004,
+          64,
+          snowRibbonProfile
+        ),
+        snowCapMat
+      )
+    );
+  }
+
+  // 6. Warm glowing wayside signal lanterns along the back alpine pass
+  const lanternMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c8,
+    emissive: 0xffb34b,
+    emissiveIntensity: 2.5,
+    roughness: 0.14,
+  });
+  const lanternCount = 8;
+  for (let i = 0; i <= lanternCount; i++) {
+    const u = THREE.MathUtils.lerp(
+      EAST_TUNNEL_RANGE[1] + 0.025,
+      WEST_TUNNEL_RANGE[0] - 0.025,
+      i / lanternCount
+    );
+    sampleLoopFrame(trackCurve, u, pos, tan, norm);
+    // Place on the valley-facing inner parapet so hero view & follow cam both see warm lamps
+    const lat = -1.75;
+    const lx = pos.x + norm.x * lat;
+    const lz = pos.z + norm.z * lat;
+
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.075, 2.35, 8),
+      ironDarkMat
+    );
+    post.position.set(lx, 1.48, lz);
+    infra.add(post);
+
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.32, 6), lanternMat);
+    lamp.position.set(lx, 2.75, lz);
+    infra.add(lamp);
+
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 6), brassMat);
+    cap.position.set(lx, 2.98, lz);
+    infra.add(cap);
+
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffc062,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    halo.scale.set(2.1, 2.1, 1);
+    halo.position.set(lx, 2.75, lz);
+    infra.add(halo);
+  }
+
+  return infra;
+}
+
+/**
+ * Builds a generous, wide-vaulted alpine stone tunnel gallery along trackCurve[uStart..uEnd]
+ * with sculpted stone portals, warm brass interior wall sconces, interior masonry arch ribs,
+ * and snowy alpine crags & spruces strictly outside the 8.0-wide x 7.2-high vaulted bore.
+ */
+function buildVaultedStoneTunnel(
+  trackCurve: THREE.CatmullRomCurve3,
+  uStart: number,
+  uEnd: number,
+  glowTex: THREE.Texture,
+  seed: number
+): THREE.Group {
+  const tunnel = new THREE.Group();
+
+  const innerStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x24333b,
+    roughness: 0.92,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const outerStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3f49,
+    roughness: 0.88,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const trimStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x475f6b,
+    roughness: 0.78,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const snowMat = new THREE.MeshStandardMaterial({
+    color: 0xeaf3f6,
+    roughness: 0.74,
+  });
+  const cragRockMat = new THREE.MeshStandardMaterial({
+    color: 0x1c313b,
+    roughness: 0.9,
+    metalness: 0.06,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xe2b358,
+    metalness: 0.9,
+    roughness: 0.22,
+  });
+  const sconceGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5d4,
+    emissive: 0xffb348,
+    emissiveIntensity: 2.8,
+    roughness: 0.14,
+  });
+
+  // Generous horseshoe vault clearance: inner width 8.0 (±4.0), crown height 7.2
+  const innerR = 4.0;
+  const outerR = 5.05;
+  const springY = 3.2;
+
+  const makeVaultProfile = (r: number): Array<[number, number]> => {
+    const pts: Array<[number, number]> = [
+      [-r, -0.7],
+      [-r, 1.3],
+      [-r, springY],
+    ];
+    const arcSegs = 12;
+    for (let k = 1; k < arcSegs; k++) {
+      const a = Math.PI - (k / arcSegs) * Math.PI;
+      pts.push([Math.cos(a) * r, springY + Math.sin(a) * r]);
+    }
+    pts.push([r, springY], [r, 1.3], [r, -0.7]);
+    return pts;
+  };
+
+  const innerProfile = makeVaultProfile(innerR);
+  const outerProfile = makeVaultProfile(outerR);
+  const steps = 28;
+
+  // Inner vaulted masonry tunnel lining & outer stone barrel
+  tunnel.add(
+    new THREE.Mesh(
+      buildSweptStripGeometry(trackCurve, uStart, uEnd, steps, innerProfile, true),
+      innerStoneMat
+    )
+  );
+  tunnel.add(
+    new THREE.Mesh(
+      buildSweptStripGeometry(trackCurve, uStart, uEnd, steps, outerProfile, false),
+      outerStoneMat
+    )
+  );
+
+  // Helper to orient a local portal/rib frame along the spline
+  const pos = new THREE.Vector3();
+  const tan = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+  const makeFrameGroup = (u: number): THREE.Group => {
+    sampleLoopFrame(trackCurve, u, pos, tan, norm);
+    const g = new THREE.Group();
+    g.position.set(pos.x, 0, pos.z);
+    // Local +X = tangent (along rails), Local +Z = outward normal, Local +Y = up
+    g.rotation.y = Math.atan2(-tan.z, tan.x);
+    return g;
+  };
+
+  // Sculpted Victorian stone portal facades at BOTH ends of the tunnel gallery
+  for (const [endIdx, uEndPos] of [uStart, uEnd].entries()) {
+    const portal = makeFrameGroup(uEndPos);
+    const faceSign = endIdx === 0 ? -1 : 1;
+
+    // Extruded arch ring closing the gap between innerR and outerR
+    const ringShape = new THREE.Shape();
+    ringShape.moveTo(-outerR - 0.35, -0.8);
+    ringShape.lineTo(-outerR - 0.35, springY);
+    ringShape.absarc(0, springY, outerR + 0.35, Math.PI, 0, true);
+    ringShape.lineTo(outerR + 0.35, -0.8);
+    ringShape.lineTo(innerR, -0.8);
+    ringShape.lineTo(innerR, springY);
+    ringShape.absarc(0, springY, innerR, 0, Math.PI, false);
+    ringShape.lineTo(-innerR, -0.8);
+    ringShape.closePath();
+
+    const ringGeo = new THREE.ExtrudeGeometry(ringShape, {
+      depth: 1.05,
+      bevelEnabled: true,
+      bevelThickness: 0.1,
+      bevelSize: 0.08,
+      bevelSegments: 2,
+    });
+    ringGeo.center();
+    // Shape is in XY; rotate so arch width spans local Z and thickness spans local X
+    ringGeo.rotateY(Math.PI / 2);
+    const portalArch = new THREE.Mesh(ringGeo, trimStoneMat);
+    portalArch.position.set(faceSign * 0.18, 3.9, 0);
+    portal.add(portalArch);
+
+    // Flanking stepped masonry buttress pilasters outside the ±4.0 bore
+    for (const side of [-1, 1]) {
+      const buttress = new THREE.Mesh(
+        new RoundedBoxGeometry(1.75, 11.4, 1.95, 2, 0.08),
+        outerStoneMat
+      );
+      buttress.position.set(faceSign * 0.2, 2.8, side * 5.25);
+      portal.add(buttress);
+
+      const buttressCap = new THREE.Mesh(
+        new RoundedBoxGeometry(2.0, 0.38, 2.25, 2, 0.06),
+        trimStoneMat
+      );
+      buttressCap.position.set(faceSign * 0.2, 8.6, side * 5.25);
+      portal.add(buttressCap);
+
+      // Warm brass portal lantern flanking the tunnel entrance
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 0.08), brassMat);
+      bracket.position.set(faceSign * 0.88, 4.15, side * 4.58);
+      portal.add(bracket);
+
+      const lamp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.13, 0.38, 6),
+        sconceGlowMat
+      );
+      lamp.position.set(faceSign * 1.04, 3.92, side * 4.58);
+      portal.add(lamp);
+
+      const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.2, 6), brassMat);
+      lampCap.position.set(faceSign * 1.04, 4.18, side * 4.58);
+      portal.add(lampCap);
+
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffc366,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.scale.set(2.4, 2.4, 1);
+      halo.position.set(faceSign * 1.12, 3.92, side * 4.58);
+      portal.add(halo);
+    }
+
+    // Crown parapet cornice, granite keystone & thick overhanging snow cornice
+    const parapet = new THREE.Mesh(
+      new RoundedBoxGeometry(1.6, 0.95, 12.6, 2, 0.08),
+      trimStoneMat
+    );
+    parapet.position.set(faceSign * 0.16, 8.45, 0);
+    portal.add(parapet);
+
+    const keystone = new THREE.Mesh(
+      new RoundedBoxGeometry(1.35, 1.35, 0.96, 2, 0.06),
+      trimStoneMat
+    );
+    keystone.position.set(faceSign * 0.3, 7.65, 0);
+    portal.add(keystone);
+
+    for (let s = -4; s <= 4; s++) {
+      const drift = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), snowMat);
+      drift.scale.set(1.25, 0.42, 1.5);
+      drift.position.set(
+        faceSign * 0.18 + Math.sin(s * 1.9 + seed) * 0.15,
+        9.05 + Math.abs(Math.cos(s * 0.8)) * 0.18,
+        s * 1.35
+      );
+      portal.add(drift);
+    }
+
+    tunnel.add(portal);
+  }
+
+  // Interior architectural stone masonry ribs spaced rhythmically along the vaulted ceiling
+  for (let i = 1; i <= 5; i++) {
+    const u = THREE.MathUtils.lerp(uStart, uEnd, i / 6);
+    const ribFrame = makeFrameGroup(u);
+
+    const archRib = new THREE.Mesh(
+      new THREE.TorusGeometry(innerR - 0.12, 0.16, 8, 22, Math.PI),
+      trimStoneMat
+    );
+    archRib.rotation.y = Math.PI / 2;
+    archRib.position.set(0, springY, 0);
+    ribFrame.add(archRib);
+
+    for (const side of [-1, 1]) {
+      const pilaster = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, springY + 0.6, 0.24),
+        trimStoneMat
+      );
+      pilaster.position.set(0, (springY - 0.6) * 0.5, side * (innerR - 0.12));
+      ribFrame.add(pilaster);
+    }
+
+    tunnel.add(ribFrame);
+  }
+
+  // Warm brass interior wall sconces lining both inner tunnel walls + interior warm lights
+  for (let i = 0; i < 4; i++) {
+    const u = THREE.MathUtils.lerp(uStart + 0.018, uEnd - 0.018, i / 3);
+    const sconceFrame = makeFrameGroup(u);
+
+    for (const side of [-1, 1]) {
+      const zWall = side * (innerR - 0.2);
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.08), brassMat);
+      backplate.position.set(0, 2.85, zWall + side * 0.08);
+      sconceFrame.add(backplate);
+
+      const bulb = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.13, 0.1, 0.32, 8),
+        sconceGlowMat
+      );
+      bulb.position.set(0, 2.9, zWall - side * 0.12);
+      sconceFrame.add(bulb);
+
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.16, 8), brassMat);
+      hood.position.set(0, 3.12, zWall - side * 0.12);
+      sconceFrame.add(hood);
+
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffc062,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.scale.set(2.1, 2.1, 1);
+      halo.position.set(0, 2.9, zWall - side * 0.22);
+      sconceFrame.add(halo);
+    }
+
+    // Two real warm ceiling lights per tunnel illuminating locomotive & curved vault ribs
+    if (i === 1 || i === 2) {
+      const tunnelLight = new THREE.PointLight(0xffb55a, 11, 18, 1.45);
+      tunnelLight.position.set(0, 5.7, 0);
+      sconceFrame.add(tunnelLight);
+    }
+
+    tunnel.add(sconceFrame);
+  }
+
+  // Snowy alpine mountain shoulders & spruces draped strictly OUTSIDE the stone tunnel barrel
+  const ridgeSteps = 7;
+  for (let i = 0; i <= ridgeSteps; i++) {
+    const t = i / ridgeSteps;
+    const u = THREE.MathUtils.lerp(uStart + 0.008, uEnd - 0.008, t);
+    const env = Math.sin(t * Math.PI);
+    const frame = makeFrameGroup(u);
+
+    // Outer & inner rocky mountain flanks (placed strictly outside |z| >= 6.4)
+    for (const side of [-1, 1]) {
+      const flankR = 3.2 + env * 1.9 + Math.abs(Math.sin(i * 2.3 + seed)) * 0.9;
+      const flankH = 9.5 + env * 5.2 + Math.abs(Math.cos(i * 1.7 + seed)) * 2.0;
+      const crag = new THREE.Mesh(
+        new THREE.ConeGeometry(flankR, flankH, 7),
+        cragRockMat
+      );
+      crag.position.set(0, -4.9 + flankH * 0.5, side * (outerR + flankR * 0.72 + 0.6));
+      crag.rotation.y = i * 0.9 + seed;
+      frame.add(crag);
+
+      const snowCap = new THREE.Mesh(
+        new THREE.ConeGeometry(flankR * 0.64, flankH * 0.42, 7),
+        snowMat
+      );
+      snowCap.position.set(
+        0,
+        -4.9 + flankH * 0.8,
+        side * (outerR + flankR * 0.72 + 0.6)
+      );
+      snowCap.rotation.y = i * 0.9 + seed;
+      frame.add(snowCap);
+    }
+
+    // Snowy alpine ridge crest sitting strictly ABOVE outer crown (lowest vertex >= 8.35)
+    const crest = new THREE.Mesh(new THREE.DodecahedronGeometry(2.7 + env * 1.0, 1), snowMat);
+    crest.scale.set(1.25, 0.52 + env * 0.24, 1.45);
+    crest.position.set(0, outerR + springY + 2.45 + env * 0.85, 0);
+    crest.rotation.y = i * 1.3 + seed;
+    frame.add(crest);
+
+    // Snow-laden alpine spruces perched on the hillside above the tunnel vault
+    if (i % 2 === 1) {
+      const tree = createSnowSpruce(1.25 + (i % 3) * 0.2, i === 3);
+      tree.position.set(
+        0,
+        outerR + springY + 2.35 + env * 0.75,
+        (i % 4 === 1 ? 1 : -1) * 2.4
+      );
+      frame.add(tree);
+    }
+
+    tunnel.add(frame);
+  }
+
+  return tunnel;
 }
 
 export function HeroTrainScene({
@@ -1596,9 +2366,9 @@ export function HeroTrainScene({
 
     const scene = new THREE.Scene();
     scene.background = createSkyBackdropTexture();
-    scene.fog = new THREE.FogExp2(0x091821, 0.0135);
+    scene.fog = new THREE.FogExp2(0x091821, 0.0108);
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 180);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 210);
     // Dramatic 3/4 alpine perspective framing aurora sky, 3D ornament arch, thundering steam train,
     // stone viaduct arches, frozen river, and hero wayside spruce!
     const defaultCamPos = new THREE.Vector3(5.6, 4.25, 18.6);
@@ -1612,7 +2382,7 @@ export function HeroTrainScene({
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
     controls.minDistance = 4.2;
-    controls.maxDistance = 32;
+    controls.maxDistance = 46;
     controls.minPolarAngle = Math.PI * 0.18;
     controls.maxPolarAngle = Math.PI * 0.54;
     controls.update();
@@ -1655,22 +2425,22 @@ export function HeroTrainScene({
     );
 
     // === ANIMATED GLSL AURORA BOREALIS CURTAINS ===
-    const aurora1 = createAuroraCurtain(58, 12.5, 0.2);
-    aurora1.mesh.position.set(-2, 11.2, -29);
+    const aurora1 = createAuroraCurtain(86, 17.5, 0.2);
+    aurora1.mesh.position.set(-2, 15.2, -52);
     aurora1.mesh.rotation.y = 0.08;
     scene.add(aurora1.mesh);
 
-    const aurora2 = createAuroraCurtain(46, 9.5, 2.6);
-    aurora2.mesh.position.set(5, 9.8, -23.5);
+    const aurora2 = createAuroraCurtain(68, 13.5, 2.6);
+    aurora2.mesh.position.set(6, 13.0, -44);
     aurora2.mesh.rotation.y = -0.1;
     scene.add(aurora2.mesh);
 
     // === MOON & TWINKLING STARFIELD ===
     const moon = new THREE.Mesh(
-      new THREE.SphereGeometry(1.45, 28, 28),
+      new THREE.SphereGeometry(2.15, 28, 28),
       new THREE.MeshBasicMaterial({ color: 0xfbf2da })
     );
-    moon.position.set(-11.5, 11.2, -32);
+    moon.position.set(-16.5, 15.8, -54);
     scene.add(moon);
 
     const moonHalo = new THREE.Sprite(
@@ -1678,23 +2448,23 @@ export function HeroTrainScene({
         map: glowTex,
         color: 0xdff0ff,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.48,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    moonHalo.scale.set(12.5, 12.5, 1);
+    moonHalo.scale.set(17.5, 17.5, 1);
     moonHalo.position.copy(moon.position);
     scene.add(moonHalo);
 
-    const starCount = 420;
+    const starCount = 460;
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       starPositions[i * 3] =
-        ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 90 - 20;
+        ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 128 - 20;
       starPositions[i * 3 + 1] =
-        3.5 + Math.abs((Math.sin(i * 78.233) * 43758.5453) % 1) * 24;
-      starPositions[i * 3 + 2] = -28 - (i % 18) * 1.4;
+        5.0 + Math.abs((Math.sin(i * 78.233) * 43758.5453) % 1) * 32;
+      starPositions[i * 3 + 2] = -48 - (i % 20) * 1.6;
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
@@ -1703,7 +2473,7 @@ export function HeroTrainScene({
       new THREE.PointsMaterial({
         map: snowTex,
         color: 0xf9f1dc,
-        size: 0.36,
+        size: 0.42,
         transparent: true,
         opacity: 0.9,
         depthWrite: false,
@@ -1713,16 +2483,23 @@ export function HeroTrainScene({
     scene.add(stars);
 
     // === SCULPTED ALPINE PEAKS, SNOWY VALLEY & MOONLIT FROZEN RIVER ===
-    const farRange = buildAlpineRange(92, 20, 14.5, 1.3, 0x0f242e, 0xaec8d2);
-    farRange.position.set(0, -4.6, -24);
+    // Towering alpine massifs positioned strictly behind the back canyon railway (z = -22)
+    const farRange = buildAlpineRange(140, 24, 21.5, 1.3, 0x0f242e, 0xaec8d2);
+    farRange.position.set(0, -4.6, -48);
     scene.add(farRange);
 
-    const midRange = buildAlpineRange(76, 16, 8.6, 4.1, 0x132b34, 0xc3d7de);
-    midRange.position.set(-1, -4.8, -14.5);
+    const midRange = buildAlpineRange(112, 18, 12.2, 4.1, 0x132b34, 0xc3d7de);
+    midRange.position.set(-1, -4.8, -36);
     scene.add(midRange);
 
+    // Low snowy alpine valley ridge nestled cleanly inside the railway oval (z = -12.5)
+    // so the back canyon pass (z = -22) peeks over the snowline with glowing carriage windows!
+    const innerRidge = buildAlpineRange(36, 8.5, 3.8, 7.2, 0x183440, 0xd1e3ea);
+    innerRidge.position.set(-1.5, -4.85, -13.0);
+    scene.add(innerRidge);
+
     const valleyFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(130, 80, 32, 20),
+      new THREE.PlaneGeometry(170, 125, 32, 24),
       new THREE.MeshStandardMaterial({
         color: 0x8ea9b3,
         roughness: 0.86,
@@ -1730,17 +2507,17 @@ export function HeroTrainScene({
       })
     );
     valleyFloor.rotation.x = -Math.PI / 2;
-    valleyFloor.position.set(0, -4.9, -4);
+    valleyFloor.position.set(0, -4.9, -12);
     scene.add(valleyFloor);
 
-    // Moonlit frozen alpine river winding beneath the stone viaduct arches
+    // Moonlit frozen alpine river winding beneath both the hero viaduct and back canyon bridge
     const riverShape = new THREE.Shape();
-    riverShape.moveTo(-2.6, -30);
+    riverShape.moveTo(-2.6, -34);
     riverShape.bezierCurveTo(-1.2, -16, 2.8, -6, 0.8, 4);
     riverShape.bezierCurveTo(-1.4, 14, 1.5, 22, 2.2, 32);
     riverShape.lineTo(-3.2, 32);
     riverShape.bezierCurveTo(-4.4, 22, -6.2, 14, -4.2, 4);
-    riverShape.bezierCurveTo(-2.2, -6, -5.8, -16, -7.2, -30);
+    riverShape.bezierCurveTo(-2.2, -6, -5.8, -16, -7.2, -34);
     riverShape.closePath();
 
     const riverMesh = new THREE.Mesh(
@@ -1759,21 +2536,81 @@ export function HeroTrainScene({
     riverMesh.position.set(0.8, -4.82, 0);
     scene.add(riverMesh);
 
-    // === MULTI-ARCH STONE VIADUCT & THUNDERING DROID EXPRESS TRAIN ===
+    // === CONTINUOUS CLOSED ALPINE RAILWAY LOOP, VIADUCT & STONE TUNNEL GALLERIES ===
+    const { trackCurve, loopLength } = createAlpineLoopCurve();
+
     const viaduct = buildAlpineViaduct(glowTex);
     scene.add(viaduct);
 
+    const railwayLoopInfra = buildClosedRailwayInfrastructure(
+      trackCurve,
+      loopLength,
+      glowTex
+    );
+    scene.add(railwayLoopInfra);
+
+    // East & West sculpted vaulted stone alpine tunnels (wide 8.0 x 7.2 bore, zero camera clipping)
+    const eastTunnel = buildVaultedStoneTunnel(
+      trackCurve,
+      EAST_TUNNEL_RANGE[0],
+      EAST_TUNNEL_RANGE[1],
+      glowTex,
+      1.4
+    );
+    scene.add(eastTunnel);
+
+    const westTunnel = buildVaultedStoneTunnel(
+      trackCurve,
+      WEST_TUNNEL_RANGE[0],
+      WEST_TUNNEL_RANGE[1],
+      glowTex,
+      4.7
+    );
+    scene.add(westTunnel);
+
+    // === THUNDERING DROID EXPRESS (PER-CAR SPLINE ARTICULATION, ZERO TELEPORTING) ===
     const {
       trainGroup,
+      cars: trainCars,
+      loco,
       wheels,
       connectingRods,
       headlampLight,
       chimneyLocalOrigin,
     } = buildSteamExpress(glowTex);
-    // Start right in the golden hero framing (locomotive center-right, 3 lit carriages across arches)
-    let trainX = 1.4;
-    trainGroup.position.set(trainX, 0.16, 0);
     scene.add(trainGroup);
+
+    // Start right in the golden hero framing (locomotive at x = +4.2, 3 lit carriages across arches)
+    let locoU = wrapUnit(4.2 / loopLength);
+    const carFrontPt = new THREE.Vector3();
+    const carRearPt = new THREE.Vector3();
+    const locoWorldPos = new THREE.Vector3();
+    const locoWorldTan = new THREE.Vector3();
+    const locoOutNorm = new THREE.Vector3();
+    const camTrackPos = new THREE.Vector3();
+    const camTrackTan = new THREE.Vector3();
+    const camTrackOutNorm = new THREE.Vector3();
+
+    const updateConsistOnSpline = (elapsed: number, burst: number) => {
+      const bob = Math.sin(elapsed * (7.5 + burst * 6)) * (0.012 + burst * 0.024);
+      for (const car of trainCars) {
+        const carU = wrapUnit(locoU - car.arcOffset / loopLength);
+        const duWheel = car.halfWheelbase / loopLength;
+        trackCurve.getPointAt(wrapUnit(carU + duWheel), carFrontPt);
+        trackCurve.getPointAt(wrapUnit(carU - duWheel), carRearPt);
+        car.group.position.set(
+          (carFrontPt.x + carRearPt.x) * 0.5,
+          0.16 + bob,
+          (carFrontPt.z + carRearPt.z) * 0.5
+        );
+        const dx = carFrontPt.x - carRearPt.x;
+        const dz = carFrontPt.z - carRearPt.z;
+        car.group.rotation.y = Math.atan2(-dz, dx);
+      }
+      loco.updateMatrixWorld(true);
+      sampleLoopFrame(trackCurve, locoU, locoWorldPos, locoWorldTan, locoOutNorm);
+    };
+    updateConsistOnSpline(1.5, 0);
 
     // === ALPINE PINE CANYON & HERO WAYSIDE CHRISTMAS SPRUCE ===
     const forestLayout = [
@@ -1787,12 +2624,12 @@ export function HeroTrainScene({
       { x: 10.6, y: -4.8, z: -7.4, s: 1.95, lit: false },
       { x: 15.2, y: -4.8, z: -5.6, s: 1.85, lit: true },
       { x: 19.6, y: -4.8, z: -7.2, s: 1.9, lit: false },
-      // Canyon valley spruces in front of viaduct
-      { x: -12.2, y: -4.8, z: 4.5, s: 1.45, lit: true },
-      { x: -8.6, y: -4.8, z: 5.8, s: 1.25, lit: false },
-      { x: -5.2, y: -4.8, z: 4.6, s: 1.15, lit: false },
-      { x: 5.6, y: -4.8, z: 4.8, s: 1.2, lit: false },
-      { x: 12.6, y: -4.6, z: 4.2, s: 1.55, lit: true },
+      // Canyon valley spruces in front of viaduct (kept at z >= 5.6 to leave a clear z = 4.1 follow corridor)
+      { x: -12.2, y: -4.8, z: 5.8, s: 1.45, lit: true },
+      { x: -8.6, y: -4.8, z: 6.4, s: 1.25, lit: false },
+      { x: -5.2, y: -4.8, z: 5.8, s: 1.15, lit: false },
+      { x: 5.6, y: -4.8, z: 5.8, s: 1.2, lit: false },
+      { x: 12.6, y: -4.6, z: 5.7, s: 1.55, lit: true },
     ];
     for (const f of forestLayout) {
       const t = createSnowSpruce(f.s, f.lit);
@@ -1872,20 +2709,24 @@ export function HeroTrainScene({
       }
     };
 
-    // === ANIMATED 3D CHIMNEY STEAM PLUME ===
+    // === ANIMATED 3D CHIMNEY STEAM PLUME (WORLD-SPACE ALONG CLOSED SPLINE) ===
     const steamPuffs: Array<{
       sprite: THREE.Sprite;
       pos: THREE.Vector3;
+      vel: THREE.Vector3;
       age: number;
       life: number;
-      driftZ: number;
+      driftSide: number;
+      inTunnel: boolean;
     }> = [];
     const steamTex = createSoftGlowTexture(
       "rgba(238,246,250,0.6)",
       "rgba(195,216,228,0.26)",
       "rgba(180,200,210,0)"
     );
-    const chimneyWorldPos = new THREE.Vector3();
+    const chimneyWorldPos = new THREE.Vector3()
+      .copy(chimneyLocalOrigin)
+      .applyMatrix4(loco.matrixWorld);
     for (let i = 0; i < 28; i++) {
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -1897,27 +2738,34 @@ export function HeroTrainScene({
       );
       scene.add(sp);
       const t = i / 28;
+      const driftSide = ((i % 5) - 2) * 0.16;
       steamPuffs.push({
         sprite: sp,
         pos: new THREE.Vector3(
-          trainX + chimneyLocalOrigin.x - t * 8.5,
-          0.16 + chimneyLocalOrigin.y + t * 3.2,
-          ((i % 5) - 2) * 0.14
+          chimneyWorldPos.x - locoWorldTan.x * t * 8.5,
+          chimneyWorldPos.y + t * 3.2,
+          chimneyWorldPos.z - locoWorldTan.z * t * 8.5 + driftSide * 0.8
+        ),
+        vel: new THREE.Vector3(
+          -locoWorldTan.x * 1.3 + locoOutNorm.x * driftSide,
+          1.15,
+          -locoWorldTan.z * 1.3 + locoOutNorm.z * driftSide
         ),
         age: t * 3.8,
         life: 3.8,
-        driftZ: ((i % 5) - 2) * 0.16,
+        driftSide,
+        inTunnel: false,
       });
     }
 
-    // === 3D SWIRLING SNOW PARTICLES (760 soft snowflakes) ===
-    const snowCount = 760;
+    // === 3D SWIRLING SNOW PARTICLES (840 soft snowflakes covering entire alpine valley) ===
+    const snowCount = 840;
     const snowPositions = new Float32Array(snowCount * 3);
     const snowSpeeds = new Float32Array(snowCount);
     for (let i = 0; i < snowCount; i++) {
-      snowPositions[i * 3] = (Math.random() - 0.5) * 56;
-      snowPositions[i * 3 + 1] = Math.random() * 20 - 4.5;
-      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 38 + 4;
+      snowPositions[i * 3] = (Math.random() - 0.5) * 86;
+      snowPositions[i * 3 + 1] = Math.random() * 22 - 4.5;
+      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 58 - 6;
       snowSpeeds[i] = 0.65 + Math.random() * 1.15;
     }
     const snowGeo = new THREE.BufferGeometry();
@@ -2036,48 +2884,52 @@ export function HeroTrainScene({
       }
       const burst = burstPowerRef.current;
 
-      // Continuously glide the Droid Express across the stone viaduct
-      const trainSpeed = prefersReduced ? 0 : 1.75 + burst * 2.2;
-      trainX += trainSpeed * delta;
-      if (trainX > 32) {
-        trainX = -24;
-      }
-      trainGroup.position.x = trainX;
-      trainGroup.position.y =
-        0.16 + Math.sin(elapsed * (7.5 + burst * 6)) * (0.012 + burst * 0.024);
+      // Continuously glide the Droid Express around the closed 3D alpine railway loop (zero teleporting)
+      const trainSpeed = prefersReduced ? 0 : 2.0 + burst * 2.4;
+      locoU = wrapUnit(locoU + (trainSpeed * delta) / loopLength);
+      updateConsistOnSpline(elapsed, burst);
 
-      wheelPhase += delta * (2.6 + burst * 4.5);
+      wheelPhase += delta * (2.85 + burst * 4.5);
       for (const w of wheels) w.rotation.z = -wheelPhase;
       for (const rod of connectingRods) {
         rod.position.x = -0.35 + Math.cos(wheelPhase) * 0.16;
         rod.position.y = 0.56 + Math.sin(wheelPhase) * 0.14;
       }
 
-      headlampLight.intensity = 28 + Math.sin(elapsed * 5.2) * 1.5 + burst * 26;
+      const locoInTunnel = isInsideTunnelU(locoU, 0.008);
+      headlampLight.intensity =
+        (locoInTunnel ? 36 : 28) + Math.sin(elapsed * 5.2) * 1.5 + burst * 26;
 
-      // Update chimney steam puffs emitted from the moving locomotive stack
-      chimneyWorldPos.set(
-        trainX + chimneyLocalOrigin.x,
-        trainGroup.position.y + chimneyLocalOrigin.y,
-        0
-      );
+      // Update chimney steam puffs emitted from the locomotive stack's real 3D world position
+      chimneyWorldPos.copy(chimneyLocalOrigin).applyMatrix4(loco.matrixWorld);
       steamMix.copy(steamNormal).lerp(steamGold, burst * 0.85);
       for (const puff of steamPuffs) {
         puff.age += delta * (1 + burst * 1.45);
         if (puff.age >= puff.life) {
           puff.age -= puff.life;
           puff.pos.copy(chimneyWorldPos);
+          const trailSpeed = 1.3 + burst * 0.9;
+          puff.vel.set(
+            -locoWorldTan.x * trailSpeed + locoOutNorm.x * puff.driftSide,
+            1.15 + burst * 1.1,
+            -locoWorldTan.z * trailSpeed + locoOutNorm.z * puff.driftSide
+          );
+          puff.inTunnel = locoInTunnel;
         }
         const t = puff.age / puff.life;
-        puff.pos.x -= (1.3 + burst * 0.9) * delta;
-        puff.pos.y += (1.15 + burst * 1.1) * delta;
-        puff.pos.z += puff.driftZ * delta;
+        puff.pos.addScaledVector(puff.vel, delta);
+        // Keep steam billowing cleanly inside the vaulted stone ceiling while under a tunnel
+        if (puff.inTunnel && puff.pos.y > 5.85) {
+          puff.pos.y = 5.85;
+        }
         puff.sprite.position.copy(puff.pos);
-        const s = 0.85 + t * (3.6 + burst * 2.2);
+        const s = 0.85 + t * (puff.inTunnel ? 2.4 : 3.6 + burst * 2.2);
         puff.sprite.scale.set(s, s * 0.88, 1);
         const smat = puff.sprite.material as THREE.SpriteMaterial;
         smat.color.copy(steamMix);
-        smat.opacity = Math.sin(t * Math.PI) * (0.48 + burst * 0.34);
+        smat.opacity =
+          Math.sin(t * Math.PI) *
+          (puff.inTunnel ? 0.34 : 0.48 + burst * 0.34);
       }
 
       // Gently sway + spring-damped click-swing the 4 3D brand ornaments on the pine arch
@@ -2134,23 +2986,59 @@ export function HeroTrainScene({
           (0.55 + burst * 4.2) * delta +
           Math.sin(elapsed * (1.2 + burst * 3) + i) * (0.005 + burst * 0.045);
         if (posArr[i * 3 + 1] < -4.8) {
-          posArr[i * 3 + 1] = 15.5;
-          posArr[i * 3] = (Math.random() - 0.5) * 56;
+          posArr[i * 3 + 1] = 17.5;
+          posArr[i * 3] = (Math.random() - 0.5) * 86;
         }
-        if (posArr[i * 3] < -28) posArr[i * 3] = 28;
+        if (posArr[i * 3] < -43) posArr[i * 3] = 43;
       }
       snowGeo.attributes.position.needsUpdate = true;
 
-      // Frame-rate independent smooth camera preset transitions & live locomotive tracking
+      // Frame-rate independent smooth camera preset transitions & continuous spline locomotive tracking
       const blend = 1 - Math.exp(-delta * 5.5);
       const activePreset = presetRef.current;
       if (activePreset === "locomotive") {
-        const locoWorldX = trainX + 3.1;
-        desiredTarget.set(locoWorldX + 0.4, 1.85, 0);
-        desiredCamPos.set(locoWorldX + 5.2, 2.55, 6.2);
+        const previewU = wrapUnit(locoU + 5.4 / loopLength);
+        // Keep open-track corridor at sideOffset = 4.1 (strictly in front of ornament arch posts at z >= 6.96
+        // and canyon spruces at z >= 5.7), easing smoothly to 1.8 inside the 8.0-wide x 7.2-high tunnel vaults
+        const tunnelFactor = Math.max(
+          getTunnelFactor(locoU, 0.062),
+          getTunnelFactor(previewU, 0.062)
+        );
+        const aheadDist = THREE.MathUtils.lerp(5.1, 5.75, tunnelFactor);
+        const sideOffset = THREE.MathUtils.lerp(4.1, 1.8, tunnelFactor);
+        const camY = THREE.MathUtils.lerp(2.65, 2.55, tunnelFactor);
+
+        const camU = wrapUnit(locoU + aheadDist / loopLength);
+        sampleLoopFrame(trackCurve, camU, camTrackPos, camTrackTan, camTrackOutNorm);
+
+        desiredTarget.set(
+          locoWorldPos.x + locoWorldTan.x * 0.55,
+          1.85,
+          locoWorldPos.z + locoWorldTan.z * 0.55
+        );
+        desiredCamPos.set(
+          camTrackPos.x + camTrackOutNorm.x * sideOffset,
+          camY,
+          camTrackPos.z + camTrackOutNorm.z * sideOffset
+        );
         if (transitionActiveRef.current) {
-          camera.position.lerp(desiredCamPos, blend);
-          controls.target.lerp(desiredTarget, blend * 1.15);
+          // When flying in from behind the foreground ornament arch (z > 6.4), route both camera
+          // and gaze cleanly through the wide open center beneath the ornaments so neither side post
+          // can ever enter the sightline on any frame
+          const flyInBlend = 1 - Math.exp(-delta * 8.5);
+          if (camera.position.z > 6.4 && desiredCamPos.z <= 5.0) {
+            const safeX = THREE.MathUtils.clamp(desiredCamPos.x, -2.5, 5.4);
+            const safeTargetX = THREE.MathUtils.clamp(desiredTarget.x, -3.5, 8.2);
+            camera.position.x = THREE.MathUtils.lerp(camera.position.x, safeX, flyInBlend);
+            camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredCamPos.y, flyInBlend);
+            camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredCamPos.z, flyInBlend);
+            controls.target.x = THREE.MathUtils.lerp(controls.target.x, safeTargetX, flyInBlend);
+            controls.target.y = THREE.MathUtils.lerp(controls.target.y, desiredTarget.y, flyInBlend);
+            controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTarget.z, flyInBlend);
+          } else {
+            camera.position.lerp(desiredCamPos, flyInBlend);
+            controls.target.lerp(desiredTarget, Math.min(1, flyInBlend * 1.15));
+          }
         }
       } else if (transitionActiveRef.current) {
         if (activePreset === "ornaments") {

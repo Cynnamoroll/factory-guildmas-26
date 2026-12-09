@@ -167,10 +167,39 @@
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 
-.mapToggleBtn:hover:not(:disabled) {
+.topActionRow {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  pointer-events: none;
+}
+
+.mapToggleBtn:hover:not(:disabled),
+.soundToggleBtn:hover {
   border-color: #f3c46b;
   color: #fff6e0;
   background: rgba(15, 34, 42, 0.86);
+}
+
+.soundToggleBtn {
+  pointer-events: auto;
+  padding: 0.32rem 0.66rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.28);
+  background: rgba(6, 15, 22, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #cdd8d2;
+  font: 600 0.69rem/1.1 var(--mono);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.soundToggleBtn[data-active="true"] {
+  border-color: rgba(243, 196, 107, 0.72);
+  background: rgba(240, 166, 75, 0.22);
+  color: #ffe9b8;
+  box-shadow: 0 0 14px rgba(245, 166, 75, 0.2);
 }
 
 /* === TOP-RIGHT MICRO HINT + ORNAMENT SPOTLIGHT === */
@@ -279,12 +308,52 @@
   pointer-events: none;
 }
 
+.toyBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.36rem;
+  pointer-events: none;
+}
+
+.toyBtn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.42rem 0.74rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.34);
+  background: rgba(6, 15, 22, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #e6dfd0;
+  font: 600 0.73rem/1.1 var(--sans);
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+}
+
+.toyBtn:hover {
+  border-color: #f3c46b;
+  background: rgba(16, 34, 44, 0.88);
+  color: #fff6e0;
+  transform: translateY(-1px);
+}
+
+.toyBtn[data-active="true"] {
+  border-color: #f3c46b;
+  background: rgba(240, 166, 75, 0.26);
+  color: #fff3d2;
+  box-shadow: 0 0 18px rgba(243, 196, 107, 0.32);
+}
+
 .snowglobeBtn {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.38rem;
-  padding: 0.44rem 0.85rem;
+  padding: 0.42rem 0.78rem;
   border-radius: 999px;
   border: 1px solid rgba(116, 232, 182, 0.5);
   background: rgba(11, 36, 40, 0.76);

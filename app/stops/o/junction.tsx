@@ -12,8 +12,31 @@ import {
   type CameraPresetId,
   type SwitchId,
 } from "./routes";
-import type { ScreenMarker, VillageSceneHandle } from "./village";
+import type { ScreenMarker, SkyMood, TreeLightMode, VillageSceneHandle } from "./village";
+import { VillageAudio } from "./village-audio";
 import styles from "./junction.module.css";
+
+const SKY_MOOD_ORDER: readonly SkyMood[] = ["midnight", "starlight", "alpenglow"];
+
+const SKY_MOOD_LABELS: Record<SkyMood, { short: string; full: string }> = {
+  midnight: { short: "Aurora", full: "Midnight Aurora" },
+  starlight: { short: "Starlight", full: "Starlight Frost" },
+  alpenglow: { short: "Alpenglow", full: "Golden Alpenglow" },
+};
+
+const TREE_MODE_LABELS: Record<TreeLightMode, string> = {
+  candlelight: "Warm Candlelight",
+  aurora: "Northern Aurora",
+  peppermint: "Peppermint Twinkle",
+  golden: "Golden Cascade",
+};
+
+const BRAND_SOUND_SEEDS: Record<OrnamentBrand, number> = {
+  vercel: 0,
+  factory: 1,
+  e2e: 2,
+  omarchy: 3,
+};
 
 const ORNAMENT_SPOTLIGHTS: Record<
   OrnamentBrand,
@@ -62,9 +85,11 @@ function probeWebGL(): boolean {
 export default function Junction() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<VillageSceneHandle | null>(null);
+  const audioRef = useRef<VillageAudio | null>(null);
   const timersRef = useRef<number[]>([]);
   const spotlightTimerRef = useRef<number | null>(null);
   const flurryTimerRef = useRef<number | null>(null);
+  const fireworksTimerRef = useRef<number | null>(null);
   const viewToggleRef = useRef<HTMLButtonElement | null>(null);
   const inTransitRef = useRef(false);
 
@@ -77,6 +102,16 @@ export default function Junction() {
   const [webglFailed, setWebglFailed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [flurryActive, setFlurryActive] = useState(false);
+  const [fireworksActive, setFireworksActive] = useState(false);
+  const [skyMood, setSkyMood] = useState<SkyMood>("midnight");
+  const [soundEnabled, setSoundEnabled] = useState(false);
+
+  const getAudio = useCallback((): VillageAudio => {
+    if (!audioRef.current) {
+      audioRef.current = new VillageAudio();
+    }
+    return audioRef.current;
+  }, []);
   const [spotlight, setSpotlight] = useState<{
     brand: OrnamentBrand;
     source: "tree" | "archway" | "topper";
@@ -176,16 +211,44 @@ export default function Junction() {
               if (!inTransitRef.current) {
                 setSelectedSwitch(id);
               }
+              if (id === "b") {
+                getAudio().playBellToll();
+              } else {
+                getAudio().playHearthWarmth();
+              }
               setStatusMessage(r.interactiveNote);
             },
             onOrnamentClick: (brand, source) => {
+              getAudio().playMusicBox(BRAND_SOUND_SEEDS[brand]);
               showOrnamentSpotlight(brand, source);
+            },
+            onSnowmanClick: () => {
+              getAudio().playMusicBox(4);
+              setStatusMessage("Snowman twirls and tips his top hat in a puff of frosty sparkles!");
+            },
+            onTreeLightModeChange: (mode) => {
+              const modeSeed = Object.keys(TREE_MODE_LABELS).indexOf(mode);
+              getAudio().playMusicBox(Math.max(0, modeSeed));
+              setStatusMessage(
+                `Grand Tree light show shimmered to ${TREE_MODE_LABELS[mode]}!`
+              );
+            },
+            onLocomotiveWhistle: () => {
+              getAudio().playWhistle();
+              setStatusMessage("Droid Express sounds its warm brass steam whistle into the night!");
+            },
+            onSwitchStandClick: (nextId) => {
+              getAudio().playSwitchClack();
+              setSelectedSwitch(nextId);
+              const r = routeById(nextId);
+              setStatusMessage(`Brass semaphore thrown to Track ${r.code} — ${r.name}.`);
             },
           });
           sceneRef.current = handle;
           handle.setReducedMotion(prefersReducedMotion());
           handle.setSwitch(selectedSwitch);
           handle.setDelivered(delivered);
+          handle.setSkyMood(skyMood);
           if (currentConsignment) {
             handle.setActiveConsignmentColor(currentConsignment.accent);
           }
@@ -222,6 +285,10 @@ export default function Junction() {
   }, [reducedMotion]);
 
   useEffect(() => {
+    sceneRef.current?.setSkyMood(skyMood);
+  }, [skyMood]);
+
+  useEffect(() => {
     if (currentConsignment) {
       sceneRef.current?.setActiveConsignmentColor(currentConsignment.accent);
     }
@@ -232,17 +299,21 @@ export default function Junction() {
       clearTimers();
       if (spotlightTimerRef.current !== null) window.clearTimeout(spotlightTimerRef.current);
       if (flurryTimerRef.current !== null) window.clearTimeout(flurryTimerRef.current);
+      if (fireworksTimerRef.current !== null) window.clearTimeout(fireworksTimerRef.current);
+      audioRef.current?.dispose();
+      audioRef.current = null;
     };
   }, [clearTimers]);
 
   const handleSelectSwitch = useCallback(
     (id: SwitchId) => {
       if (inTransit) return;
+      getAudio().playSwitchClack();
       setSelectedSwitch(id);
       const r = routeById(id);
       setStatusMessage(`Switch thrown to Track ${r.code} — ${r.name}.`);
     },
-    [inTransit]
+    [getAudio, inTransit]
   );
 
   const handlePinClick = useCallback(
@@ -250,9 +321,14 @@ export default function Junction() {
       if (inTransit) return;
       setSelectedSwitch(id);
       sceneRef.current?.triggerLandmarkEffect(id);
+      if (id === "b") {
+        getAudio().playBellToll();
+      } else {
+        getAudio().playHearthWarmth();
+      }
       setStatusMessage(routeById(id).interactiveNote);
     },
-    [inTransit]
+    [getAudio, inTransit]
   );
 
   const handleCameraPreset = useCallback((preset: CameraPresetId) => {
@@ -262,15 +338,55 @@ export default function Junction() {
 
   const handleSnowFlurry = useCallback(() => {
     sceneRef.current?.triggerSnowFlurry();
+    getAudio().playSnowglobeWhoosh();
     setFlurryActive(true);
-    setStatusMessage("Snowglobe shaken — swirling winter flurry across Gingerbread Junction!");
+    setStatusMessage("Snowglobe shaken — swirling blizzard vortex across Gingerbread Junction!");
     if (flurryTimerRef.current !== null) {
       window.clearTimeout(flurryTimerRef.current);
     }
     flurryTimerRef.current = window.setTimeout(() => {
       setFlurryActive(false);
-    }, 4600);
-  }, []);
+    }, 5200);
+  }, [getAudio]);
+
+  const handleCycleSkyMood = useCallback(() => {
+    setSkyMood((prev) => {
+      const next = SKY_MOOD_ORDER[(SKY_MOOD_ORDER.indexOf(prev) + 1) % SKY_MOOD_ORDER.length];
+      getAudio().playMusicBox(SKY_MOOD_ORDER.indexOf(next));
+      setStatusMessage(`Sky mood shifted to ${SKY_MOOD_LABELS[next].full}.`);
+      return next;
+    });
+  }, [getAudio]);
+
+  const handleFireworks = useCallback(() => {
+    sceneRef.current?.triggerFireworksShow();
+    getAudio().playFireworkPop();
+    setFireworksActive(true);
+    setStatusMessage("Aerial fireworks burst above the moonlit alpine peaks!");
+    if (fireworksTimerRef.current !== null) {
+      window.clearTimeout(fireworksTimerRef.current);
+    }
+    fireworksTimerRef.current = window.setTimeout(() => {
+      setFireworksActive(false);
+    }, 4200);
+  }, [getAudio]);
+
+  const handleWhistle = useCallback(() => {
+    sceneRef.current?.triggerLocomotiveWhistle();
+    getAudio().playWhistle();
+    setStatusMessage("Droid Express sounds its warm brass steam whistle into the night!");
+  }, [getAudio]);
+
+  const handleToggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      getAudio().setEnabled(next);
+      setStatusMessage(
+        next ? "Cozy snowglobe audio enabled." : "Audio muted."
+      );
+      return next;
+    });
+  }, [getAudio]);
 
   const handleReset = useCallback(() => {
     clearTimers();
@@ -303,6 +419,7 @@ export default function Junction() {
     setMapTrainBranch(selectedSwitch);
     setMapTrainPhase("outbound");
     setStatusMessage(`Night Express departing on Track ${chosenRoute.code} toward ${chosenRoute.name}…`);
+    getAudio().playWhistle();
 
     sceneRef.current?.startTrip(selectedSwitch, willDeliver);
 
@@ -341,6 +458,11 @@ export default function Junction() {
           const next: [boolean, boolean, boolean] = [...prev];
           next[chosenIdx] = true;
           const total = next.filter(Boolean).length;
+          if (total === 3) {
+            getAudio().playFireworkPop();
+          } else {
+            getAudio().playMusicBox(chosenIdx + 1);
+          }
           setStatusMessage(
             total === 3
               ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
@@ -372,6 +494,7 @@ export default function Junction() {
     allDelivered,
     currentConsignment,
     currentConsignmentRouteIndex,
+    getAudio,
     handleReset,
     inTransit,
     reducedMotion,
@@ -456,23 +579,35 @@ export default function Junction() {
           </div>
           <h1 className={styles.title}>Gingerbread Junction</h1>
         </div>
-        <button
-          ref={viewToggleRef}
-          type="button"
-          className={styles.mapToggleBtn}
-          onClick={handleToggleView}
-          disabled={webglFailed}
-          aria-pressed={viewMode === "map"}
-        >
-          {webglFailed ? "Track Map · 3D Unavailable" : viewMode === "3d" ? "Track Map" : "3D World"}
-        </button>
+        <div className={styles.topActionRow}>
+          <button
+            ref={viewToggleRef}
+            type="button"
+            className={styles.mapToggleBtn}
+            onClick={handleToggleView}
+            disabled={webglFailed}
+            aria-pressed={viewMode === "map"}
+          >
+            {webglFailed ? "Track Map · 3D Unavailable" : viewMode === "3d" ? "Track Map" : "3D World"}
+          </button>
+          <button
+            type="button"
+            className={styles.soundToggleBtn}
+            data-active={soundEnabled ? "true" : "false"}
+            onClick={handleToggleSound}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? "Mute snowglobe sound effects" : "Enable cozy snowglobe sound effects"}
+          >
+            {soundEnabled ? "Sound: On" : "Sound: Off"}
+          </button>
+        </div>
       </div>
 
       {/* TOP-RIGHT INTERACTION HINT + ORNAMENT SPOTLIGHT GIFT-TAG */}
       <div className={styles.hudTopRight}>
         {viewMode === "3d" && !webglFailed && (
           <div className={styles.hintPill}>
-            Drag to orbit · Scroll to zoom · Click cottages &amp; ornaments
+            Drag to orbit · Click cottages, tree, snowman, train &amp; switch
           </div>
         )}
 
@@ -515,18 +650,55 @@ export default function Junction() {
         )}
       </div>
 
-      {/* BOTTOM-LEFT: CAMERA PRESETS + PLAYFUL SHAKE SNOWGLOBE BUTTON */}
+      {/* BOTTOM-LEFT: SNOWGLOBE TOY BAR + CAMERA PRESETS */}
       <div className={styles.hudBottomLeft}>
-        <button
-          type="button"
-          className={styles.snowglobeBtn}
-          data-active={flurryActive ? "true" : "false"}
-          onClick={handleSnowFlurry}
-          aria-label="Shake snowglobe to trigger a swirling winter flurry"
-        >
-          <span aria-hidden="true">❄</span>
-          <span>{flurryActive ? "Snowglobe Swirling…" : "Shake Snowglobe"}</span>
-        </button>
+        <div className={styles.toyBar} role="group" aria-label="Snowglobe interactive controls">
+          <button
+            type="button"
+            className={styles.snowglobeBtn}
+            data-active={flurryActive ? "true" : "false"}
+            onClick={handleSnowFlurry}
+            aria-label="Shake snowglobe to trigger a swirling winter flurry"
+          >
+            <span aria-hidden="true">❄</span>
+            <span>{flurryActive ? "Swirling…" : "Shake Snowglobe"}</span>
+          </button>
+
+          {viewMode === "3d" && !webglFailed && (
+            <>
+              <button
+                type="button"
+                className={styles.toyBtn}
+                onClick={handleCycleSkyMood}
+                aria-label={`Cycle sky mood, currently ${SKY_MOOD_LABELS[skyMood].full}`}
+              >
+                <span aria-hidden="true">✦</span>
+                <span>Sky: {SKY_MOOD_LABELS[skyMood].short}</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.toyBtn}
+                data-active={fireworksActive ? "true" : "false"}
+                onClick={handleFireworks}
+                aria-label="Launch festive aerial fireworks over the alpine peaks"
+              >
+                <span aria-hidden="true">✺</span>
+                <span>Fireworks</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.toyBtn}
+                onClick={handleWhistle}
+                aria-label="Sound the locomotive brass steam whistle"
+              >
+                <span aria-hidden="true">♪</span>
+                <span>Whistle</span>
+              </button>
+            </>
+          )}
+        </div>
 
         {viewMode === "3d" && !webglFailed && (
           <div className={styles.presetPillBar} role="group" aria-label="Camera views">
