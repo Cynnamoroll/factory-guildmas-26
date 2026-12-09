@@ -1,4 +1,10 @@
 export type LandmarkKind = "siding" | "pines" | "lodge" | "viaduct" | "terminus";
+export type CarolId =
+  | "silent-night"
+  | "o-christmas-tree"
+  | "jingle-bells"
+  | "deck-the-halls"
+  | "we-wish-you";
 
 export interface RadioChannel {
   id: string;
@@ -9,6 +15,9 @@ export interface RadioChannel {
   name: string;
   milepost: string;
   signal: string;
+  carolId: CarolId;
+  carolTitle: string;
+  carolCredit: string;
   strength: number; // 1..6
   clarity: number; // 0..1
   landmark: LandmarkKind;
@@ -37,6 +46,9 @@ export const CHANNELS: readonly RadioChannel[] = [
     name: "Timberline Siding",
     milepost: "MP 14.2",
     signal: "Fresh powder along the timberline switch. The brass siding lantern holds steady through the drift.",
+    carolId: "silent-night",
+    carolTitle: "Silent Night",
+    carolCredit: "Public Domain · 1818",
     strength: 3,
     clarity: 0.72,
     landmark: "siding",
@@ -63,6 +75,9 @@ export const CHANNELS: readonly RadioChannel[] = [
     name: "Evergreen Pass",
     milepost: "MP 28.6",
     signal: "Aurora ribbons over the spruce ridge. Three trail lanterns mark the grade climbing past the pines.",
+    carolId: "o-christmas-tree",
+    carolTitle: "O Christmas Tree",
+    carolCredit: "Public Domain · 1824",
     strength: 5,
     clarity: 0.88,
     landmark: "pines",
@@ -89,6 +104,9 @@ export const CHANNELS: readonly RadioChannel[] = [
     name: "Night Shift Relay",
     milepost: "MP 41.0",
     signal: "Clear winter carrier across the valley. The ridge-keeper’s lodge is lit, and fresh cocoa is pouring in Car 03.",
+    carolId: "jingle-bells",
+    carolTitle: "Jingle Bells",
+    carolCredit: "Public Domain · 1857",
     strength: 6,
     clarity: 0.96,
     landmark: "lodge",
@@ -115,6 +133,9 @@ export const CHANNELS: readonly RadioChannel[] = [
     name: "High Viaduct",
     milepost: "MP 56.8",
     signal: "Wind off the gorge. A northbound headlamp sweeps across the stone arches high above the frozen river.",
+    carolId: "deck-the-halls",
+    carolTitle: "Deck the Halls",
+    carolCredit: "Public Domain · 1862",
     strength: 5,
     clarity: 0.85,
     landmark: "viaduct",
@@ -141,6 +162,9 @@ export const CHANNELS: readonly RadioChannel[] = [
     name: "Northbound Terminus",
     milepost: "MP 72.4",
     signal: "Final approach into the mountain depot. Every platform lamp and clocktower window is glowing for the midnight arrival.",
+    carolId: "we-wish-you",
+    carolTitle: "We Wish You a Merry Christmas",
+    carolCredit: "Public Domain · Traditional",
     strength: 4,
     clarity: 0.8,
     landmark: "terminus",

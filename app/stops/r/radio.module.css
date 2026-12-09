@@ -382,6 +382,53 @@
   color: #ffd98f;
 }
 
+.carolPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.38);
+  background: rgba(44, 28, 18, 0.62);
+  color: #f2dfbc;
+  font: 600 0.68rem/1.1 var(--mono, monospace);
+  white-space: nowrap;
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s, color 0.2s;
+}
+
+.carolPillPlaying {
+  border-color: rgba(108, 240, 194, 0.62);
+  background: linear-gradient(135deg, rgba(24, 68, 54, 0.72), rgba(16, 44, 36, 0.8));
+  color: #e9fcf5;
+  box-shadow: 0 0 12px rgba(92, 224, 181, 0.22);
+}
+
+.carolNote {
+  color: #ffd37d;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.carolPillPlaying .carolNote {
+  color: #6cf0c2;
+}
+
+.carolTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.carolTag {
+  color: #bfa57b;
+  font-weight: 500;
+}
+
+.carolPillPlaying .carolTag {
+  color: #9fe0c8;
+}
+
 .dockDispatch {
   min-width: 0;
   font-size: 0.78rem;
@@ -722,6 +769,15 @@
 
   .presetName {
     display: none;
+  }
+
+  .carolTag {
+    display: none;
+  }
+
+  .carolPill {
+    font-size: 0.64rem;
+    padding: 0.2rem 0.5rem;
   }
 
   .tunerDock {

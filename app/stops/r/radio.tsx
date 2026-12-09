@@ -257,6 +257,17 @@ export default function Radio() {
               <span className={styles.dockUnit}>MHz</span>
               <span className={styles.dockCallsign}>{channel.callsign}</span>
             </div>
+            <span
+              className={`${styles.carolPill} ${audioOn ? styles.carolPillPlaying : ""}`}
+              title={`${channel.carolTitle} (${channel.carolCredit})`}
+              aria-live="polite"
+            >
+              <span className={styles.carolNote} aria-hidden="true">
+                ♪
+              </span>
+              <span className={styles.carolTitle}>{channel.carolTitle}</span>
+              <span className={styles.carolTag}>· Public Domain</span>
+            </span>
             <div className={styles.dockDispatch} aria-live="polite" aria-atomic="true">
               <strong>{channel.name}:</strong> {channel.signal}
             </div>
@@ -329,7 +340,7 @@ export default function Radio() {
               max={last}
               step={1}
               value={index}
-              aria-valuetext={`${channel.freqLabel} megahertz, ${channel.name}`}
+              aria-valuetext={`${channel.freqLabel} megahertz, ${channel.name}, ${channel.carolTitle}`}
               onChange={(event) => selectChannel(Number(event.currentTarget.value))}
             />
             <button
