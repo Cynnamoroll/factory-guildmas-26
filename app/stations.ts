@@ -46,3 +46,14 @@ export const stations = [
 ] as const;
 
 export type StationCode = (typeof stations)[number]["code"];
+
+export const LOCKED_FINAL_STOP = {
+  code: "D",
+  name: "Final Stop",
+  shortName: "Finale",
+  shortMeta: "Wait until Dec 10",
+  kicker: "STOP D · NOT YET OPEN",
+  toastTitle: "Final D Stop — Wait Until December 10th",
+  toastNote:
+    "The final Guildmas challenge is not out yet. Wait until December 10th to board the last D stop.",
+} as const;
