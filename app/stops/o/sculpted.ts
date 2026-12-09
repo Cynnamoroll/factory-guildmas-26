@@ -169,8 +169,9 @@ export function createFlockedSnowMantleGeometry(
   seed: number,
   radialSegs = 32
 ): THREE.BufferGeometry {
-  const mantleR = radius * 0.93;
-  const mantleH = height * 0.62;
+  // Delicate, natural winter snow dusting over the upper crown of each scalloped bough (no harsh white striping)
+  const mantleR = radius * 0.78;
+  const mantleH = height * 0.43;
   const geo = new THREE.ConeGeometry(mantleR, mantleH, radialSegs, 7, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const halfH = mantleH * 0.5;
@@ -235,12 +236,12 @@ export function createOrganicSnowPine(
   snowMat: THREE.MeshStandardMaterial
 ): THREE.Group {
   const g = new THREE.Group();
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2316, roughness: 0.92 });
-  const pinePalette = [0x12382b, 0x164132, 0x0f3227, 0x1a4736];
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2c1a11, roughness: 0.94 });
+  const pinePalette = [0x0c251c, 0x102e23, 0x0a1f18, 0x143528];
   const foliageMat = new THREE.MeshStandardMaterial({
     color: pinePalette[seed % pinePalette.length],
-    roughness: 0.84,
-    metalness: 0.04,
+    roughness: 0.88,
+    metalness: 0.03,
   });
 
   // Slightly gnarled tapered trunk with subtle root flare
@@ -285,7 +286,7 @@ export function createOrganicSnowPine(
       28
     );
     const mantle = new THREE.Mesh(mantleGeo, snowMat);
-    mantle.position.y = (tier.y + tier.h * 0.21) * scale;
+    mantle.position.y = (tier.y + tier.h * 0.29) * scale;
     mantle.rotation.y = bough.rotation.y;
     mantle.receiveShadow = true;
     g.add(mantle);
@@ -310,10 +311,10 @@ export function createAlpineMountainMesh(
   const colors: number[] = [];
   const indices: number[] = [];
 
-  const cBase = new THREE.Color(0x06101a);
-  const cRock = new THREE.Color(0x132636);
-  const cMidSnow = new THREE.Color(0x3a5a74);
-  const cPeakSnow = new THREE.Color(0x88aac4);
+  const cBase = new THREE.Color(0x040b14);
+  const cRock = new THREE.Color(0x0e1d2d);
+  const cMidSnow = new THREE.Color(0x28425a);
+  const cPeakSnow = new THREE.Color(0x64839e);
   const tmp = new THREE.Color();
 
   // Compute elevation at (nx, nz) in unit disk

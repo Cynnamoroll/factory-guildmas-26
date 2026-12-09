@@ -22,7 +22,6 @@ import {
 import { createVillageTextures, type VillageTextures } from "./textures";
 import {
   createAlpineMountainMesh,
-  createBeadedGoldGarland,
   createBeveledBoxGeometry,
   createCrystalIcicleMaterial,
   createCrystalIcicleRow,
@@ -36,7 +35,6 @@ import {
   createRiverStoneChimney,
   createSatinRibbonBow,
   createScallopedBoughGeometry,
-  createScrolledIronBracket,
   createSculptedPinecone,
   createSculptedWrappedGift,
   createSculptedWreath,
@@ -142,8 +140,6 @@ type InteractiveTag =
   | { kind: "ornament"; brand: OrnamentBrand; source: "tree" | "archway" | "topper"; swayIdx: number }
   | { kind: "tree" };
 
-const BRAND_ORDER: readonly OrnamentBrand[] = ["vercel", "factory", "e2e", "omarchy"];
-
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
@@ -166,18 +162,26 @@ function tagInteractive(obj: THREE.Object3D, tag: InteractiveTag): void {
 
 function groundY(x: number, z: number): number {
   const r = Math.hypot(x, z);
-  const edgeMask = clamp01((10.15 - r) / 1.35);
+  const innerRoll =
+    Math.sin(x * 0.36 + 0.6) * Math.cos(z * 0.34 - 0.3) * 0.16 +
+    Math.sin((x + z) * 0.24) * 0.11 +
+    Math.max(0, -z - 4.2) * 0.06;
 
-  const hillBase =
-    (Math.sin(x * 0.42 + 0.6) * Math.cos(z * 0.38 - 0.3) * 0.16 +
-      Math.sin((x + z) * 0.28) * 0.12 +
-      Math.max(0, -z - 3.6) * 0.08 +
-      Math.max(0, r - 6.8) * 0.14) *
-    edgeMask;
+  // Gently rolling alpine valley beyond the village clearing, low enough to reveal distant jagged peaks & aurora
+  const outerFoothill =
+    r > 10.0
+      ? Math.min(
+          1.95,
+          Math.pow((r - 10.0) / 16, 1.1) *
+            (0.62 +
+              Math.sin(x * 0.16 + 0.8) * Math.cos(z * 0.14 - 0.5) * 0.36 +
+              Math.sin(x * 0.09 - z * 0.11) * 0.24)
+        )
+      : 0;
 
   const flatZones: Array<[number, number, number]> = [
     [0, -1.35, 2.75],
-    [0, 5.6, 2.75],
+    [0, 5.6, 3.1],
     [0, 2.8, 2.2],
     [-5.85, -0.35, 2.5],
     [3.95, -4.45, 2.4],
@@ -186,41 +190,24 @@ function groundY(x: number, z: number): number {
     [-2.5, 1.3, 1.8],
     [2.3, -1.0, 2.0],
     [2.7, 1.5, 1.8],
+    [-1.75, 6.85, 1.9],
   ];
 
   let flatFactor = 1;
   for (const [fx, fz, rad] of flatZones) {
     const d = Math.hypot(x - fx, z - fz);
-    if (d < rad + 1.1) {
-      const k = clamp01((d - rad * 0.55) / (rad * 0.45 + 1.1));
+    if (d < rad + 1.2) {
+      const k = clamp01((d - rad * 0.55) / (rad * 0.45 + 1.2));
       flatFactor = Math.min(flatFactor, k * k * (3 - 2 * k));
     }
   }
 
-  return 0.12 * edgeMask + Math.max(0, hillBase) * flatFactor;
+  return 0.12 + Math.max(0, innerRoll + outerFoothill) * flatFactor;
 }
 
 const createWrappedGift = createSculptedWrappedGift;
 const createSnowFlockedPine = createOrganicSnowPine;
 const createWreath = createSculptedWreath;
-
-function createCandyCane(height: number, peppermintMat: THREE.MeshStandardMaterial): THREE.Group {
-  const g = new THREE.Group();
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, height * 0.74, 0),
-    new THREE.Vector3(0.06 * height, height * 0.95, 0),
-    new THREE.Vector3(0.22 * height, height * 0.96, 0),
-    new THREE.Vector3(0.28 * height, height * 0.82, 0),
-  ]);
-  const mesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 18, height * 0.055, 8, false),
-    peppermintMat
-  );
-  mesh.castShadow = true;
-  g.add(mesh);
-  return g;
-}
 
 export function mountVillageScene(
   container: HTMLElement,
@@ -238,7 +225,7 @@ export function mountVillageScene(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 0.90;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.width = "100%";
   renderer.domElement.style.height = "100%";
@@ -246,19 +233,19 @@ export function mountVillageScene(
   container.replaceChildren(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050e17);
-  scene.fog = new THREE.FogExp2(0x071420, 0.0135);
+  scene.background = new THREE.Color(0x040b14);
+  scene.fog = new THREE.FogExp2(0x06101c, 0.0215);
 
-  // Subtle environment reflections so brass, obsidian glass, and custom ornaments gleam
+  // Subtle environment reflections so brass, obsidian glass, and custom ornaments gleam without washing out shadows
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.34;
+  scene.environmentIntensity = 0.24;
   pmrem.dispose();
 
   // Camera + OrbitControls
   const initPreset = CAMERA_PRESETS[0];
-  const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.15, 160);
+  const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.15, 160);
   camera.position.set(...initPreset.position);
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -270,16 +257,16 @@ export function mountVillageScene(
   controls.rotateSpeed = 0.72;
   controls.zoomSpeed = 0.85;
   controls.minDistance = 3.1;
-  controls.maxDistance = 28.0;
+  controls.maxDistance = 26.0;
   controls.minPolarAngle = 0.22;
-  controls.maxPolarAngle = Math.PI * 0.465;
+  controls.maxPolarAngle = Math.PI * 0.455;
   controls.update();
 
-  // Subtle, crisp UnrealBloomPass — threshold 1.06 keeps snow crisp while fairy lights & topper glow!
+  // Cinematic UnrealBloomPass — velvety dark snow with soft golden lantern & window halation
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1024, 640), 0.21, 0.36, 1.06);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1024, 640), 0.24, 0.42, 1.04);
   composer.addPass(bloomPass);
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
@@ -309,17 +296,25 @@ export function mountVillageScene(
     map: textures.icingMap,
     bumpMap: textures.icingBump,
     bumpScale: 0.035,
-    color: 0xe8d9c0,
-    roughness: 0.62,
+    color: 0xdccbb0,
+    roughness: 0.68,
     metalness: 0.02,
   });
   const snowMat = new THREE.MeshStandardMaterial({
     map: textures.snowMap,
     bumpMap: textures.snowBump,
-    bumpScale: 0.045,
-    color: 0xc2d5e8,
-    roughness: 0.74,
-    metalness: 0.03,
+    bumpScale: 0.05,
+    color: 0x8ea7c2,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const pineSnowMat = new THREE.MeshStandardMaterial({
+    map: textures.snowMap,
+    bumpMap: textures.snowBump,
+    bumpScale: 0.04,
+    color: 0x7b95b0,
+    roughness: 0.88,
+    metalness: 0.02,
   });
   const walnutMat = new THREE.MeshStandardMaterial({
     map: textures.walnutMap,
@@ -360,18 +355,18 @@ export function mountVillageScene(
   });
 
   // =========================================================================
-  // LIGHTING — Rich Midnight-Alpine Moonlight + Cozy Warm Hearth Pools
+  // LIGHTING — Velvety Midnight-Alpine Moonlight + Rich Golden Lantern Pools
   // =========================================================================
-  const hemiLight = new THREE.HemisphereLight(0x6e9ed0, 0x221610, 0.44);
+  const hemiLight = new THREE.HemisphereLight(0x4b74a8, 0x0b121b, 0.22);
   scene.add(hemiLight);
 
-  const moonKey = new THREE.DirectionalLight(0xb8d4f5, 0.92);
-  moonKey.position.set(-10.5, 16.5, 11.5);
+  const moonKey = new THREE.DirectionalLight(0x88b4e6, 0.56);
+  moonKey.position.set(-11.5, 15.5, 10.5);
   moonKey.castShadow = true;
   moonKey.shadow.mapSize.set(2048, 2048);
   moonKey.shadow.camera.near = 2;
-  moonKey.shadow.camera.far = 46;
-  const sc = 13.2;
+  moonKey.shadow.camera.far = 48;
+  const sc = 14.0;
   moonKey.shadow.camera.left = -sc;
   moonKey.shadow.camera.right = sc;
   moonKey.shadow.camera.top = sc;
@@ -380,17 +375,18 @@ export function mountVillageScene(
   moonKey.shadow.normalBias = 0.025;
   scene.add(moonKey);
 
-  const warmRim = new THREE.DirectionalLight(0xffaa5c, 0.46);
-  warmRim.position.set(11.0, 8.2, -9.5);
+  const warmRim = new THREE.DirectionalLight(0xff9c48, 0.22);
+  warmRim.position.set(11.0, 7.5, -9.5);
   scene.add(warmRim);
 
-  const plazaWarmLight = new THREE.PointLight(0xffa44c, 1.95, 14, 1.6);
-  plazaWarmLight.position.set(0.0, 3.4, 1.1);
+  // Cozy golden-amber plaza glow illuminating the cobblestone square & snow around the Grand Tree
+  const plazaWarmLight = new THREE.PointLight(0xff9b3e, 2.25, 11.5, 1.65);
+  plazaWarmLight.position.set(0.0, 2.6, 0.5);
   scene.add(plazaWarmLight);
 
-  // Subtle focused sparkle light directly illuminating the 4 front hero ornaments on the Grand Tree
-  const ornamentFrontFill = new THREE.PointLight(0xffe1b5, 1.35, 6.8, 1.5);
-  ornamentFrontFill.position.set(0.0, 3.1, 2.0);
+  // Gentle focused accent light so the 4 refined tree ornaments catch crisp specular highlights
+  const ornamentFrontFill = new THREE.PointLight(0xffdfa8, 0.82, 5.4, 1.6);
+  ornamentFrontFill.position.set(0.0, 2.9, 1.65);
   scene.add(ornamentFrontFill);
 
   // =========================================================================
@@ -411,11 +407,11 @@ export function mountVillageScene(
     const dist = 34 + ((i * 7) % 11);
     const isNorthBackdrop = Math.sin(angle) < -0.35;
     const radius = 9.2 + ((i * 5) % 5) * 1.45;
-    // Multi-ridge sculpted fBm alpine peaks — slightly lower on north horizon so aurora shines above!
-    const height = (isNorthBackdrop ? 7.4 : 9.8) + ((i * 11) % 6) * 1.15;
+    // Multi-ridge sculpted fBm alpine peaks framing the midnight horizon below the aurora
+    const height = (isNorthBackdrop ? 9.6 : 11.4) + ((i * 11) % 6) * 1.25;
 
     const peak = createAlpineMountainMesh(radius, height, i * 1.73 + 2.1);
-    peak.position.set(Math.cos(angle) * dist, -4.4, Math.sin(angle) * dist);
+    peak.position.set(Math.cos(angle) * dist, -2.2, Math.sin(angle) * dist);
     peak.rotation.y = i * 1.15;
     mountainGroup.add(peak);
   }
@@ -482,52 +478,9 @@ export function mountVillageScene(
   const dioramaRoot = new THREE.Group();
   scene.add(dioramaRoot);
 
-  // Heirloom Walnut & Antique Brass Turntable Plinth
-  const plinthGroup = new THREE.Group();
-  const plinthBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(10.45, 10.75, 0.96, 72),
-    walnutMat
-  );
-  plinthBody.position.y = -0.44;
-  plinthBody.receiveShadow = true;
-  plinthGroup.add(plinthBody);
-
-  const plinthFoot = new THREE.Mesh(
-    new THREE.CylinderGeometry(10.95, 11.22, 0.34, 72),
-    walnutMat
-  );
-  plinthFoot.position.y = -1.06;
-  plinthGroup.add(plinthFoot);
-
-  const upperBrassRing = new THREE.Mesh(
-    new THREE.TorusGeometry(10.47, 0.085, 16, 96),
-    brassMat
-  );
-  upperBrassRing.rotation.x = Math.PI / 2;
-  upperBrassRing.position.y = 0.05;
-  plinthGroup.add(upperBrassRing);
-
-  const lowerBrassRing = new THREE.Mesh(
-    new THREE.TorusGeometry(10.96, 0.068, 14, 96),
-    brassMat
-  );
-  lowerBrassRing.rotation.x = Math.PI / 2;
-  lowerBrassRing.position.y = -0.89;
-  plinthGroup.add(lowerBrassRing);
-
-  const studGeo = new THREE.SphereGeometry(0.11, 10, 8);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const stud = new THREE.Mesh(studGeo, brassMat);
-    stud.position.set(Math.cos(a) * 10.62, -0.42, Math.sin(a) * 10.62);
-    stud.scale.set(1, 0.85, 1);
-    plinthGroup.add(stud);
-  }
-  dioramaRoot.add(plinthGroup);
-
-  // Sculpted radial snow plateau
-  const radialSegs = 72;
-  const ringSegs = 28;
+  // Expansive sculpted alpine snow valley blending seamlessly into midnight-blue atmospheric fog
+  const radialSegs = 80;
+  const ringSegs = 40;
   const snowVerts: number[] = [];
   const snowUvs: number[] = [];
   const snowIndices: number[] = [];
@@ -536,14 +489,15 @@ export function mountVillageScene(
 
   for (let ring = 1; ring <= ringSegs; ring++) {
     const frac = ring / ringSegs;
-    const rad = frac * 10.35;
+    // Denser rings inside the village clearing (r <= 11), sweeping out to r = 40 into the distant peaks
+    const rad = frac <= 0.62 ? (frac / 0.62) * 11.2 : 11.2 + Math.pow((frac - 0.62) / 0.38, 1.35) * 28.8;
     for (let seg = 0; seg < radialSegs; seg++) {
       const a = (seg / radialSegs) * Math.PI * 2;
       const vx = Math.cos(a) * rad;
       const vz = Math.sin(a) * rad;
       const vy = groundY(vx, vz);
       snowVerts.push(vx, vy, vz);
-      snowUvs.push(0.5 + vx / 21, 0.5 + vz / 21);
+      snowUvs.push(0.5 + vx / 22, 0.5 + vz / 22);
     }
   }
   for (let seg = 0; seg < radialSegs; seg++) {
@@ -833,81 +787,36 @@ export function mountVillageScene(
   switchStand.add(switchLantern, switchCap);
   dioramaRoot.add(switchStand);
 
-  // Cozy Gingerbread Depot Boarding Platform — beveled timber deck, turned posts & pillowy snow canopy
+  // Low, tidy stone-and-timber boarding siding platform tucked cleanly beside the locomotive
   const depotGroup = new THREE.Group();
-  depotGroup.position.set(-2.15, 0.12, 6.75);
-  const deck = new THREE.Mesh(createBeveledBoxGeometry(1.28, 0.20, 2.28, 0.038), gingerbreadDarkMat);
-  deck.position.y = 0.10;
+  depotGroup.position.set(-1.62, 0.12, 6.85);
+  const deck = new THREE.Mesh(createBeveledBoxGeometry(1.05, 0.18, 2.05, 0.035), walnutMat);
+  deck.position.y = 0.09;
   deck.castShadow = true;
   deck.receiveShadow = true;
   depotGroup.add(deck);
 
-  const deckTrim = new THREE.Mesh(createBeveledBoxGeometry(1.34, 0.06, 2.34, 0.02), icingMat);
-  deckTrim.position.y = 0.21;
+  const deckTrim = new THREE.Mesh(createBeveledBoxGeometry(1.10, 0.045, 2.10, 0.015), brassMat);
+  deckTrim.position.y = 0.19;
   depotGroup.add(deckTrim);
 
-  const depotPostPts = [
-    new THREE.Vector2(0.075, 0),
-    new THREE.Vector2(0.065, 0.12),
-    new THREE.Vector2(0.048, 0.24),
-    new THREE.Vector2(0.045, 1.12),
-    new THREE.Vector2(0.068, 1.24),
-    new THREE.Vector2(0.072, 1.32),
-  ];
-  const depotPostGeo = new THREE.LatheGeometry(depotPostPts, 10);
-  for (const [px, pz] of [
-    [-0.44, -0.82],
-    [0.42, -0.82],
-    [-0.44, 0.82],
-    [0.42, 0.82],
-  ]) {
-    const post = new THREE.Mesh(depotPostGeo, darkWoodMat);
-    post.position.set(px, 0.22, pz);
-    post.castShadow = true;
-    depotGroup.add(post);
+  // Subtle low brass freight guard rail along the outer edge (no bulky roof blocking foreground!)
+  for (const rz of [-0.78, 0.0, 0.78]) {
+    const railPost = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.36, 8), ironMat);
+    railPost.position.set(-0.44, 0.36, rz);
+    depotGroup.add(railPost);
   }
-  const canopyRoof = new THREE.Mesh(
-    createBeveledBoxGeometry(1.44, 0.11, 2.46, 0.032),
-    gingerbreadRoofMat
-  );
-  canopyRoof.position.set(0, 1.54, 0);
-  canopyRoof.rotation.z = 0.12;
-  canopyRoof.castShadow = true;
-  depotGroup.add(canopyRoof);
+  const railBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.66, 8), brassMat);
+  railBar.rotation.x = Math.PI / 2;
+  railBar.position.set(-0.44, 0.50, 0);
+  depotGroup.add(railBar);
 
-  const canopySnow = createPillowySnowRoof(1.52, 2.54, 0.14, snowMat, 14);
-  canopySnow.position.set(0, 1.63, 0);
-  canopySnow.rotation.z = 0.12;
-  depotGroup.add(canopySnow);
-
-  depotGroup.add(
-    createPipedIcingScallop(
-      new THREE.Vector3(0.70, 1.60, -1.20),
-      new THREE.Vector3(0.70, 1.60, 1.20),
-      0.032,
-      0.055,
-      10,
-      new THREE.Vector3(0, -1, 0),
-      icingMat
-    )
-  );
-  depotGroup.add(
-    createCrystalIcicleRow(
-      new THREE.Vector3(0.72, 1.56, -1.12),
-      new THREE.Vector3(0.72, 1.56, 1.12),
-      9,
-      icicleMat,
-      4,
-      0.22
-    )
-  );
-
-  const depotGift1 = createWrappedGift([0.38, 0.30, 0.38], 0xb82c38, 0xf2c665);
-  depotGift1.position.set(-0.18, 0.24, -0.42);
-  depotGift1.rotation.y = 0.25;
-  const depotGift2 = createWrappedGift([0.32, 0.26, 0.32], 0x1c6950, 0xf2d38a);
-  depotGift2.position.set(0.18, 0.24, 0.42);
-  depotGift2.rotation.y = -0.3;
+  const depotGift1 = createWrappedGift([0.34, 0.26, 0.34], 0x9e2432, 0xe8be63);
+  depotGift1.position.set(-0.08, 0.21, -0.40);
+  depotGift1.rotation.y = 0.28;
+  const depotGift2 = createWrappedGift([0.28, 0.22, 0.28], 0x1b5c46, 0xebd08c);
+  depotGift2.position.set(0.12, 0.21, 0.38);
+  depotGift2.rotation.y = -0.32;
   depotGroup.add(depotGift1, depotGift2);
   dioramaRoot.add(depotGroup);
 
@@ -921,230 +830,51 @@ export function mountVillageScene(
   const clickableRoots: THREE.Object3D[] = [];
 
   // =========================================================================
-  // FESTIVE GINGERBREAD STATION ARCHWAY + 4 CUSTOM 3D BRAND ORNAMENTS
+  // TWIN SLEEK VICTORIAN STATION GATEWAY LANTERNS (OPEN, UNOBSTRUCTED JUNCTION!)
   // =========================================================================
-  const archway = new THREE.Group();
-  archway.position.set(0, 0.12, 5.78);
-
-  const pierSpan = 1.92;
-  const pierHeight = 2.85;
-  const archBowMat = new THREE.MeshStandardMaterial({
-    color: 0xc22838,
-    roughness: 0.32,
-    metalness: 0.18,
-  });
-
+  const gatewayLights: THREE.PointLight[] = [];
   for (const side of [-1, 1]) {
-    const x = side * pierSpan;
-    // Chamfered/beveled gingerbread timber pier with molded base, cornice & frosting swirls
-    const pier = new THREE.Mesh(
-      createBeveledBoxGeometry(0.64, pierHeight, 0.64, 0.055),
-      gingerbreadMat
-    );
-    pier.position.set(x, pierHeight * 0.5, 0);
-    pier.castShadow = true;
-    pier.receiveShadow = true;
-    archway.add(pier);
-
-    // Molded stepped frosting plinth & capital with pillowy snow cap
-    const base = new THREE.Mesh(createBeveledBoxGeometry(0.84, 0.28, 0.84, 0.05), icingMat);
-    base.position.set(x, 0.14, 0);
-    const midBand = new THREE.Mesh(createBeveledBoxGeometry(0.74, 0.11, 0.74, 0.03), icingMat);
-    midBand.position.set(x, pierHeight * 0.45, 0);
-    const cap = new THREE.Mesh(createBeveledBoxGeometry(0.86, 0.22, 0.86, 0.05), icingMat);
-    cap.position.set(x, pierHeight + 0.06, 0);
-    const capSnow = createPillowySnowRoof(0.88, 0.88, 0.13, snowMat, side + 5);
-    capSnow.position.set(x, pierHeight + 0.20, 0);
-    archway.add(base, midBand, cap, capSnow);
-
-    // Turned spiral peppermint candy columns flanking each gingerbread pier!
-    for (const colOff of [-0.34, 0.34]) {
-      const pepCol = createTurnedPeppermintColumn(pierHeight - 0.18, 0.072, peppermintMat, icingMat);
-      pepCol.position.set(x + colOff, 0.20, 0.24);
-      archway.add(pepCol);
-    }
-
-    // Piped royal-icing frosting swirl medallion centered in the lower gingerbread panel
-    const swirl = createPipedFrostingSwirl(0.14, icingMat);
-    swirl.position.set(x, 0.80, 0.325);
-    archway.add(swirl);
-
-    const cane = createCandyCane(0.86, peppermintMat);
-    cane.position.set(x, pierHeight + 0.22, 0);
-    cane.rotation.y = side > 0 ? Math.PI : 0;
-    archway.add(cane);
-
-    // Scrolled wrought-iron wall bracket + curved LatheGeometry Victorian glass lantern!
-    const bracket = createScrolledIronBracket(ironMat, 0.92);
-    bracket.position.set(x, 2.02, 0.31);
-    archway.add(bracket);
-
-    const globeMat = new THREE.MeshStandardMaterial({
-      color: 0xffe6a8,
+    const lx = side * 2.08;
+    const lz = 5.38;
+    const gy = groundY(lx, lz);
+    const gateGlobeMat = new THREE.MeshStandardMaterial({
+      color: 0xffefc4,
       emissive: 0xffa83e,
-      emissiveIntensity: 1.95,
+      emissiveIntensity: 1.9,
       roughness: 0.16,
     });
-    const lanternHead = createVictorianLanternHead(brassMat, ironMat, globeMat, snowMat, 0.88);
-    lanternHead.position.set(x, 1.72, 0.72);
-    archway.add(lanternHead);
-    fairyBulbs.push({ mat: globeMat, phase: side * 1.1, baseIntensity: 1.95 });
+    const gateLamp = createVictorianLamppost(1.52, ironMat, brassMat, gateGlobeMat, snowMat);
+    gateLamp.position.set(lx, gy, lz);
+    const gl = new THREE.PointLight(0xffa444, 2.0, 7.6, 1.65);
+    gl.position.y = 1.88;
+    gateLamp.add(gl);
+    gatewayLights.push(gl);
+    fairyBulbs.push({ mat: gateGlobeMat, phase: side * 0.9, baseIntensity: 1.9 });
+    dioramaRoot.add(gateLamp);
   }
-
-  const archBeamCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-pierSpan, pierHeight, 0),
-    new THREE.Vector3(-pierSpan * 0.5, pierHeight + 0.58, 0),
-    new THREE.Vector3(0, pierHeight + 0.74, 0),
-    new THREE.Vector3(pierSpan * 0.5, pierHeight + 0.58, 0),
-    new THREE.Vector3(pierSpan, pierHeight, 0),
-  ]);
-  const archBeam = new THREE.Mesh(
-    new THREE.TubeGeometry(archBeamCurve, 36, 0.22, 14, false),
-    gingerbreadDarkMat
-  );
-  archBeam.castShadow = true;
-  archway.add(archBeam);
-
-  // Scalloped piped royal-icing scrollwork ribbon draping along the archway face
-  const archScallopPts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 48; i++) {
-    const u = i / 48;
-    const p = archBeamCurve.getPointAt(u);
-    const wave = Math.abs(Math.sin(u * Math.PI * 10)) * 0.085;
-    archScallopPts.push(new THREE.Vector3(p.x, p.y - 0.10 - wave, 0.23));
-  }
-  archway.add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archScallopPts), 64, 0.032, 8, false),
-      icingMat
-    )
-  );
-
-  // Pillowy undulating snow crest along top of arch beam
-  const archSnowPts = archBeamCurve
-    .getPoints(32)
-    .map((p, i) => p.clone().add(new THREE.Vector3(0, 0.18 + Math.sin(i * 0.6) * 0.025, 0)));
-  const archSnow = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archSnowPts), 36, 0.135, 10, false),
-    snowMat
-  );
-  archway.add(archSnow);
-
-  // Center peppermint candy wheel crest + frosting swirl at the archway keystone!
-  const keyDisc = createPeppermintDisc(0.24, 0.09, peppermintMat, icingMat);
-  keyDisc.position.set(0, pierHeight + 0.80, 0.16);
-  archway.add(keyDisc);
-
-  // Glistening crystal icicles suspended from underside of the archway span
-  const archIcicleGroup = new THREE.Group();
-  for (let i = 1; i <= 11; i++) {
-    const u = i / 12;
-    const p = archBeamCurve.getPointAt(u);
-    const singleIcicle = createCrystalIcicleRow(
-      new THREE.Vector3(p.x, p.y - 0.20, 0.14),
-      new THREE.Vector3(p.x, p.y - 0.20, 0.14),
-      1,
-      icicleMat,
-      i + 20,
-      0.22
-    );
-    archIcicleGroup.add(singleIcicle);
-  }
-  archway.add(archIcicleGroup);
-
-  const garlandPineMat = new THREE.MeshStandardMaterial({ color: 0x164a36, roughness: 0.84 });
-  const garlandPineMat2 = new THREE.MeshStandardMaterial({ color: 0x1e5c42, roughness: 0.82 });
-  for (let i = 0; i <= 16; i++) {
-    const u = i / 16;
-    const p = archBeamCurve.getPointAt(u);
-    const tuft = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.18, 1),
-      i % 2 === 0 ? garlandPineMat : garlandPineMat2
-    );
-    tuft.position.set(p.x, p.y - 0.11, 0.16);
-    tuft.scale.set(1.25, 0.72, 0.82);
-    tuft.rotation.set(i * 0.5, i * 0.8, i * 0.4);
-    archway.add(tuft);
-
-    if (i === 2 || i === 8 || i === 14) {
-      const miniBow = createSatinRibbonBow(0.55, archBowMat);
-      miniBow.position.set(p.x, p.y - 0.13, 0.29);
-      archway.add(miniBow);
-    }
-
-    if (i > 0 && i < 16) {
-      const bMat = new THREE.MeshStandardMaterial({
-        color: 0xfff0c4,
-        emissive: i % 3 === 0 ? 0xff7b54 : 0xffc663,
-        emissiveIntensity: 1.75,
-        roughness: 0.2,
-      });
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), bMat);
-      bulb.position.set(p.x, p.y - 0.23, 0.29);
-      archway.add(bulb);
-      fairyBulbs.push({ mat: bMat, phase: i * 0.65, baseIntensity: 1.75 });
-    }
-  }
-
-  // Hang all 4 custom 3D branded ornaments across the Station Archway over the rails!
-  const archUs = [0.22, 0.41, 0.59, 0.78];
-  BRAND_ORDER.forEach((brand, idx) => {
-    const anchor = archBeamCurve.getPointAt(archUs[idx]);
-    const pivot = new THREE.Group();
-    pivot.position.set(anchor.x, anchor.y - 0.16, 0.16);
-    const ornament = createBrandOrnament3D(brand, {
-      scale: 0.54,
-      withString: true,
-      stringLength: 0.32,
-    });
-    const bbox = new THREE.Box3().setFromObject(ornament);
-    ornament.position.y -= bbox.max.y;
-    pivot.add(ornament);
-    archway.add(pivot);
-
-    const swayIdx = swayItems.length;
-    swayItems.push({
-      object: pivot,
-      brand,
-      source: "archway",
-      phase: idx * 1.45 + 0.3,
-      amp: 0.08,
-      baseRotX: 0,
-      baseRotY: 0,
-      baseRotZ: 0,
-      spinBoost: 0,
-    });
-    tagInteractive(pivot, { kind: "ornament", brand, source: "archway", swayIdx });
-    clickableRoots.push(pivot);
-  });
-
-  const archLight = new THREE.PointLight(0xffb454, 1.35, 6.5, 1.7);
-  archLight.position.set(0, 2.6, 5.6);
-  dioramaRoot.add(archLight);
-  dioramaRoot.add(archway);
 
   // =========================================================================
-  // GRAND CENTRAL VILLAGE SPRUCE TREE + FACTORY TOPPER + 4 HERO 3D ORNAMENTS
+  // GRAND CENTRAL VILLAGE SPRUCE TREE + GILDED FACTORY TOPPER + ONE CURATED SET OF 4 ORNAMENTS
   // =========================================================================
   const treeGroup = new THREE.Group();
   treeGroup.position.set(0, 0.18, -1.35);
 
   const treeFoliageGroup = new THREE.Group();
   const trunkPts = [
-    new THREE.Vector2(0.52, 0),
-    new THREE.Vector2(0.42, 0.22),
-    new THREE.Vector2(0.34, 0.65),
-    new THREE.Vector2(0.28, 1.15),
+    new THREE.Vector2(0.46, 0),
+    new THREE.Vector2(0.38, 0.22),
+    new THREE.Vector2(0.30, 0.65),
+    new THREE.Vector2(0.24, 1.15),
   ];
   const treeTrunk = new THREE.Mesh(
     new THREE.LatheGeometry(trunkPts, 14),
-    new THREE.MeshStandardMaterial({ color: 0x3b2315, roughness: 0.92 })
+    new THREE.MeshStandardMaterial({ color: 0x2c1a11, roughness: 0.94 })
   );
   treeTrunk.castShadow = true;
   treeFoliageGroup.add(treeTrunk);
 
   // Draped ruffled crimson velvet tree skirt with antique gold border trim
-  const skirtGeo = new THREE.CylinderGeometry(1.08, 1.62, 0.14, 40, 3);
+  const skirtGeo = new THREE.CylinderGeometry(1.04, 1.54, 0.13, 40, 3);
   const skirtPos = skirtGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < skirtPos.count; i++) {
     const sx = skirtPos.getX(i);
@@ -1153,30 +883,29 @@ export function mountVillageScene(
     const rad = Math.hypot(sx, sz);
     if (rad > 0.2) {
       const ang = Math.atan2(sz, sx);
-      const fold = Math.sin(ang * 14) * 0.028 * clamp01((rad - 0.8) / 0.8);
+      const fold = Math.sin(ang * 14) * 0.026 * clamp01((rad - 0.8) / 0.8);
       skirtPos.setY(i, sy + fold);
     }
   }
   skirtGeo.computeVertexNormals();
   const treeSkirt = new THREE.Mesh(
     skirtGeo,
-    new THREE.MeshStandardMaterial({ color: 0x8f2230, roughness: 0.74 })
+    new THREE.MeshStandardMaterial({ color: 0x7a1c28, roughness: 0.78 })
   );
   treeSkirt.position.y = 0.06;
   treeSkirt.receiveShadow = true;
   treeFoliageGroup.add(treeSkirt);
 
-  const skirtTrim = new THREE.Mesh(new THREE.TorusGeometry(1.59, 0.032, 8, 48), brassMat);
+  const skirtTrim = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.028, 8, 48), brassMat);
   skirtTrim.rotation.x = Math.PI / 2;
   skirtTrim.position.y = 0.03;
   treeFoliageGroup.add(skirtTrim);
 
   const skirtGifts: Array<[number, number, number, [number, number, number], number, number]> = [
-    [-1.12, 0.06, 0.78, [0.48, 0.38, 0.44], 0xb82b3a, 0xf2c86b],
-    [1.15, 0.06, 0.84, [0.44, 0.42, 0.42], 0x1c6950, 0xf3d48c],
-    [0.18, 0.06, 1.32, [0.54, 0.32, 0.38], 0xd99636, 0x99202e],
-    [-0.95, 0.06, -0.92, [0.46, 0.40, 0.46], 0x224c78, 0xf4dca0],
-    [0.98, 0.06, -0.88, [0.42, 0.36, 0.42], 0xa83244, 0x74e8b6],
+    [-1.08, 0.06, 0.76, [0.44, 0.34, 0.40], 0x9e2432, 0xe8be63],
+    [1.10, 0.06, 0.80, [0.40, 0.38, 0.38], 0x1a5c46, 0xebd08c],
+    [0.14, 0.06, 1.24, [0.48, 0.28, 0.34], 0xc4862e, 0x8a1c28],
+    [-0.90, 0.06, -0.88, [0.42, 0.36, 0.42], 0x1e4066, 0xe8d094],
   ];
   for (const [gx, gy, gz, sz, wCol, rCol] of skirtGifts) {
     const gift = createWrappedGift(sz, wCol, rCol);
@@ -1185,29 +914,24 @@ export function mountVillageScene(
     treeFoliageGroup.add(gift);
   }
 
-  // 6 sculpted overlapping evergreen bough skirts (32 radial segments, ZERO smooth cones!)
+  // 6 sculpted overlapping midnight-spruce bough tiers with subtle snow dusting (rich dark backdrop!)
   const grandTiers = [
-    { y: 1.32, r: 2.18, h: 1.38, boughs: 11 },
-    { y: 2.04, r: 1.82, h: 1.28, boughs: 10 },
-    { y: 2.72, r: 1.48, h: 1.18, boughs: 9 },
-    { y: 3.32, r: 1.14, h: 1.04, boughs: 8 },
-    { y: 3.86, r: 0.82, h: 0.92, boughs: 7 },
-    { y: 4.32, r: 0.49, h: 0.80, boughs: 6 },
+    { y: 1.30, r: 2.12, h: 1.36, boughs: 11 },
+    { y: 2.02, r: 1.76, h: 1.26, boughs: 10 },
+    { y: 2.68, r: 1.42, h: 1.16, boughs: 9 },
+    { y: 3.26, r: 1.09, h: 1.02, boughs: 8 },
+    { y: 3.78, r: 0.78, h: 0.88, boughs: 7 },
+    { y: 4.22, r: 0.46, h: 0.76, boughs: 6 },
   ];
   const grandPineMatA = new THREE.MeshStandardMaterial({
-    color: 0x133c2c,
-    roughness: 0.84,
-    metalness: 0.04,
+    color: 0x0d281e,
+    roughness: 0.88,
+    metalness: 0.03,
   });
   const grandPineMatB = new THREE.MeshStandardMaterial({
-    color: 0x194935,
-    roughness: 0.82,
-    metalness: 0.04,
-  });
-  const treeRibbonMat = new THREE.MeshStandardMaterial({
-    color: 0xc42636,
-    roughness: 0.32,
-    metalness: 0.16,
+    color: 0x123226,
+    roughness: 0.86,
+    metalness: 0.03,
   });
 
   grandTiers.forEach((tier, i) => {
@@ -1226,6 +950,7 @@ export function mountVillageScene(
     bough.receiveShadow = true;
     treeFoliageGroup.add(bough);
 
+    // Subtle delicate snow dusting tucked on upper scalloped crowns (no thick white stripes!)
     const mantleGeo = createFlockedSnowMantleGeometry(
       tier.r,
       tier.h,
@@ -1233,46 +958,26 @@ export function mountVillageScene(
       i * 2.17 + 0.5,
       32
     );
-    const mantle = new THREE.Mesh(mantleGeo, snowMat);
-    mantle.position.y = tier.y + tier.h * 0.21;
+    const mantle = new THREE.Mesh(mantleGeo, pineSnowMat);
+    mantle.position.y = tier.y + tier.h * 0.29;
     mantle.rotation.y = bough.rotation.y;
     mantle.receiveShadow = true;
     treeFoliageGroup.add(mantle);
 
-    // Tucked-in organic snow tufts, sculpted pinecones & crimson velvet bows along ruffled bough rims
-    const detailCount = Math.max(5, tier.boughs - 2);
-    for (let k = 0; k < detailCount; k++) {
-      const a = (k / detailCount) * Math.PI * 2 + i * 0.65;
-      const pr = tier.r * 0.90;
-      const py = tier.y - tier.h * 0.39;
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.115 - i * 0.01, 10, 8), snowMat);
-      puff.position.set(Math.cos(a) * pr, py, Math.sin(a) * pr);
-      puff.scale.set(1.35, 0.52, 1.15);
-      puff.rotation.y = -a;
-      treeFoliageGroup.add(puff);
-
-      // Hang delicate sculpted pinecones beneath outer boughs (avoid crowding the 4 hero front ornaments)
-      if (i < 4 && k % 2 === 0) {
-        const coneMesh = createSculptedPinecone(0.88 - i * 0.08);
+    // Delicate sculpted pinecones tucked sparingly beneath lower boughs
+    if (i < 3) {
+      const coneCount = 4;
+      for (let k = 0; k < coneCount; k++) {
+        const a = (k / coneCount) * Math.PI * 2 + i * 0.85 + 0.4;
+        const py = tier.y - tier.h * 0.42;
+        const coneMesh = createSculptedPinecone(0.76 - i * 0.08);
         coneMesh.position.set(
-          Math.cos(a + 0.25) * (tier.r * 0.86),
-          py - 0.08,
-          Math.sin(a + 0.25) * (tier.r * 0.86)
+          Math.cos(a) * (tier.r * 0.82),
+          py,
+          Math.sin(a) * (tier.r * 0.82)
         );
-        coneMesh.rotation.z = 0.14;
+        coneMesh.rotation.z = 0.12;
         treeFoliageGroup.add(coneMesh);
-      }
-
-      // Tie miniature satin crimson bows at bough scallops on lower & upper tiers
-      if ((i === 0 || i === 4) && k % 2 === 1) {
-        const bow = createSatinRibbonBow(0.55 - i * 0.04, treeRibbonMat);
-        bow.position.set(
-          Math.cos(a) * (tier.r * 0.93),
-          py + 0.05,
-          Math.sin(a) * (tier.r * 0.93)
-        );
-        bow.rotation.y = Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI * 0.5;
-        treeFoliageGroup.add(bow);
       }
     }
   });
@@ -1280,57 +985,72 @@ export function mountVillageScene(
   clickableRoots.push(treeFoliageGroup);
   treeGroup.add(treeFoliageGroup);
 
-  // Gently undulating beaded gold tinsel garland & twinkling fairy lights!
+  // Single delicate fine warm-white fairy-light wire spiraled gracefully around the Grand Tree
   const spiralPts: THREE.Vector3[] = [];
-  const spiralSteps = 104;
+  const spiralSteps = 108;
   for (let i = 0; i <= spiralSteps; i++) {
     const u = i / spiralSteps;
-    const scallopSag = Math.abs(Math.sin(u * Math.PI * 18)) * 0.11 * (1 - u * 0.5);
-    const y = 0.86 + u * 3.58 - scallopSag;
-    const r = 2.10 * (1 - u * 0.78) + 0.10;
-    const a = u * Math.PI * 7.5;
+    const sag = Math.abs(Math.sin(u * Math.PI * 16)) * 0.065 * (1 - u * 0.5);
+    const y = 0.88 + u * 3.48 - sag;
+    const r = 2.02 * (1 - u * 0.78) + 0.07;
+    const a = u * Math.PI * 7.0;
     spiralPts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
   }
-  const beadedGarland = createBeadedGoldGarland(spiralPts, brassMat);
-  treeGroup.add(beadedGarland);
+  const treeWireMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3226,
+    roughness: 0.65,
+    metalness: 0.45,
+  });
+  treeGroup.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spiralPts), 120, 0.011, 5, false),
+      treeWireMat
+    )
+  );
 
-  const bulbColors = [0xffd87a, 0xfff3cf, 0xff8b54, 0xffc66d];
-  for (let i = 2; i < spiralPts.length - 1; i += 2) {
+  const microBulbGeo = new THREE.SphereGeometry(0.029, 7, 7);
+  const bulbColors = [0xffe4a8, 0xfff4d6, 0xffc66e, 0xffe9b8];
+  for (let i = 2; i < spiralPts.length - 2; i += 2) {
     const p = spiralPts[i];
     const col = bulbColors[i % bulbColors.length];
     const bMat = new THREE.MeshStandardMaterial({
-      color: 0xfff6dc,
+      color: 0xfff8e6,
       emissive: col,
-      emissiveIntensity: 1.75,
+      emissiveIntensity: 1.42,
       roughness: 0.18,
     });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), bMat);
-    bulb.position.copy(p).add(new THREE.Vector3(0, -0.045, 0));
+    const bulb = new THREE.Mesh(microBulbGeo, bMat);
+    bulb.position.copy(p).add(new THREE.Vector3(0, -0.026, 0));
     treeGroup.add(bulb);
-    fairyBulbs.push({ mat: bMat, phase: i * 0.43, baseIntensity: 1.75 });
+    fairyBulbs.push({ mat: bMat, phase: i * 0.41, baseIntensity: 1.42 });
   }
 
-  // Subtle miniature crimson/gold companion baubles around non-front faces
-  const miniGoldMat = new THREE.MeshStandardMaterial({ color: 0xe6b450, roughness: 0.2, metalness: 0.88 });
-  const miniRubyMat = new THREE.MeshStandardMaterial({ color: 0xb52436, roughness: 0.22, metalness: 0.55 });
-  for (let i = 0; i < 16; i++) {
-    const u = 0.14 + (i / 16) * 0.72;
-    const y = 0.92 + u * 3.40;
-    const r = 2.00 * (1 - u * 0.78) + 0.09;
-    const a = i * 2.39996;
+  // Handful of understated miniature crimson & burnished-gold baubles (much smaller than the 4 brand ornaments)
+  const miniGoldMat = new THREE.MeshStandardMaterial({ color: 0xc9963c, roughness: 0.24, metalness: 0.86 });
+  const miniRubyMat = new THREE.MeshStandardMaterial({ color: 0x961e2c, roughness: 0.26, metalness: 0.48 });
+  const miniBaubleGeo = new THREE.SphereGeometry(0.056, 10, 8);
+  for (let i = 0; i < 14; i++) {
+    const u = 0.14 + (i / 14) * 0.72;
+    const y = 0.94 + u * 3.26;
+    const r = 1.94 * (1 - u * 0.78) + 0.06;
+    const a = i * 2.39996 + 0.6;
     const normA = Math.atan2(Math.sin(a), Math.cos(a));
-    if (Math.abs(normA - Math.PI * 0.5) < 0.82 && y > 1.8 && y < 3.9) continue;
-    const bauble = new THREE.Mesh(
-      new THREE.SphereGeometry(0.10, 10, 8),
-      i % 2 === 0 ? miniGoldMat : miniRubyMat
-    );
+    if (Math.abs(normA - Math.PI * 0.5) < 0.95 && y > 1.75 && y < 3.75) continue;
+    const bauble = new THREE.Mesh(miniBaubleGeo, i % 2 === 0 ? miniGoldMat : miniRubyMat);
     bauble.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
     treeGroup.add(bauble);
   }
 
-  // CROWN THE GRAND TREE WITH FACTORY'S CUSTOM 3D STARBURST TREE-TOPPER!
-  const treeTopper = createFactoryTreeTopper3D(0.72);
-  treeTopper.position.set(0, 5.18, 0);
+  // Refined gilded-brass Factory starburst tree-topper (scaled down ~38% & soft warm glow, never blown out!)
+  const treeTopper = createFactoryTreeTopper3D(0.45);
+  treeTopper.position.set(0, 4.92, 0);
+  treeTopper.traverse((child) => {
+    if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
+      if (child.material.emissiveIntensity > 0.7) {
+        child.material.emissiveIntensity = 0.72;
+      }
+    }
+  });
   treeGroup.add(treeTopper);
 
   const topperSwayIdx = swayItems.length;
@@ -1339,7 +1059,7 @@ export function mountVillageScene(
     brand: "factory",
     source: "topper",
     phase: 0,
-    amp: 0.02,
+    amp: 0.018,
     baseRotX: 0,
     baseRotY: 0,
     baseRotZ: 0,
@@ -1353,12 +1073,12 @@ export function mountVillageScene(
   });
   clickableRoots.push(treeTopper);
 
-  const topperLight = new THREE.PointLight(0xffad48, 2.5, 9.5, 1.5);
-  topperLight.position.set(0, 5.3, 0.45);
+  const topperLight = new THREE.PointLight(0xffb454, 1.35, 7.5, 1.6);
+  topperLight.position.set(0, 5.02, 0.38);
   treeGroup.add(topperLight);
 
-  // HANG THE 4 PROMINENT HERO CUSTOM 3D BRANDED ORNAMENTS ON THE GRAND TREE!
-  // Positioned cleanly in the front showcase arc (y = 2.42..3.38) well above the bottom HUD bar!
+  // ONE CURATED SET OF 4 TASTEFULLY-SCALED BRAND ORNAMENTS — ONLY ON THE GRAND TREE!
+  // Distributed gracefully across the front hemisphere with generous dark-spruce breathing room.
   interface TreeOrnamentPlacement {
     brand: OrnamentBrand;
     angle: number;
@@ -1367,16 +1087,10 @@ export function mountVillageScene(
     scale: number;
   }
   const treeOrnamentPlacements: TreeOrnamentPlacement[] = [
-    // Front Hero Quartet — suspended cleanly beyond the scalloped snow-flocked boughs (zero clipping!)
-    { brand: "vercel", angle: -0.48, y: 3.44, r: 1.48, scale: 0.76 },
-    { brand: "factory", angle: 0.48, y: 3.44, r: 1.48, scale: 0.76 },
-    { brand: "e2e", angle: -0.38, y: 2.54, r: 1.94, scale: 0.78 },
-    { brand: "omarchy", angle: 0.38, y: 2.54, r: 1.94, scale: 0.78 },
-    // Back & Side Quartet (for 360° OrbitControls delight!)
-    { brand: "omarchy", angle: -1.85, y: 2.90, r: 1.76, scale: 0.76 },
-    { brand: "e2e", angle: 1.85, y: 2.90, r: 1.76, scale: 0.76 },
-    { brand: "factory", angle: -2.65, y: 2.25, r: 2.08, scale: 0.76 },
-    { brand: "vercel", angle: 2.65, y: 2.25, r: 2.08, scale: 0.76 },
+    { brand: "vercel", angle: -0.50, y: 3.48, r: 1.24, scale: 0.44 },
+    { brand: "factory", angle: 0.48, y: 3.24, r: 1.38, scale: 0.44 },
+    { brand: "e2e", angle: -0.40, y: 2.38, r: 1.70, scale: 0.46 },
+    { brand: "omarchy", angle: 0.42, y: 2.22, r: 1.76, scale: 0.46 },
   ];
 
   treeOrnamentPlacements.forEach((p, idx) => {
@@ -1389,7 +1103,7 @@ export function mountVillageScene(
     const ornament = createBrandOrnament3D(p.brand, {
       scale: p.scale,
       withString: true,
-      stringLength: 0.22,
+      stringLength: 0.16,
     });
     const bbox = new THREE.Box3().setFromObject(ornament);
     ornament.position.y -= bbox.max.y * 0.72;
@@ -1402,7 +1116,7 @@ export function mountVillageScene(
       brand: p.brand,
       source: "tree",
       phase: idx * 0.92,
-      amp: 0.048,
+      amp: 0.042,
       baseRotX: 0,
       baseRotY: p.angle,
       baseRotZ: 0,
@@ -1453,7 +1167,7 @@ export function mountVillageScene(
     });
     const head = createVictorianLanternHead(brassMat, ironMat, mat, snowMat, 0.78);
     head.position.y = 0.93;
-    const light = new THREE.PointLight(0xffaa48, 0.95, 6.8, 1.65);
+    const light = new THREE.PointLight(0xff9c3c, 1.85, 8.6, 1.65);
     light.position.y = 1.12;
     g.add(post, head, light);
     return { group: g, mat, light };
@@ -2459,12 +2173,10 @@ export function mountVillageScene(
   // VICTORIAN BRASS & WROUGHT-IRON LAMPPOSTS + CATENARY FAIRY STRING LIGHTS
   // =========================================================================
   const lamppostCoords: Array<[number, number]> = [
-    [-2.75, 1.75],
-    [2.75, 1.75],
-    [-3.15, -2.35],
-    [3.05, -2.15],
-    [-2.45, 4.95],
-    [2.45, 4.95],
+    [-3.42, 1.25],
+    [3.42, 1.25],
+    [-3.25, -2.75],
+    [3.15, -2.55],
   ];
   const lampTops: THREE.Vector3[] = [];
   const lamppostLights: THREE.PointLight[] = [];
@@ -2477,28 +2189,24 @@ export function mountVillageScene(
       emissiveIntensity: 1.85,
       roughness: 0.16,
     });
-    const lamp = createVictorianLamppost(2.26, ironMat, brassMat, globeMat, snowMat);
+    const lamp = createVictorianLamppost(2.15, ironMat, brassMat, globeMat, snowMat);
     lamp.position.set(lx, gy, lz);
     lamp.rotation.y = idx * 0.8;
 
-    if (idx < 4) {
-      const pl = new THREE.PointLight(0xffb454, 1.1, 7.6, 1.7);
-      pl.position.y = 2.52;
-      lamp.add(pl);
-      lamppostLights.push(pl);
-    }
+    const pl = new THREE.PointLight(0xffb454, 1.25, 8.2, 1.65);
+    pl.position.y = 2.40;
+    lamp.add(pl);
+    lamppostLights.push(pl);
 
     fairyBulbs.push({ mat: globeMat, phase: idx * 0.85, baseIntensity: 1.85 });
     dioramaRoot.add(lamp);
-    lampTops.push(new THREE.Vector3(lx, gy + 2.30, lz));
+    lampTops.push(new THREE.Vector3(lx, gy + 2.18, lz));
   });
 
+  // Side & rear catenary spans only — keeping the front sightline to the Grand Tree 100% open
   const wirePairs: Array<[THREE.Vector3, THREE.Vector3]> = [
-    [lampTops[4], lampTops[0]],
-    [lampTops[5], lampTops[1]],
     [lampTops[0], lampTops[2]],
     [lampTops[1], lampTops[3]],
-    [lampTops[0], lampTops[1]],
     [lampTops[2], lampTops[3]],
   ];
   const wireMat = new THREE.MeshStandardMaterial({ color: 0x1e2528, roughness: 0.8 });
@@ -2528,48 +2236,49 @@ export function mountVillageScene(
   });
 
   // =========================================================================
-  // OUTER ALPINE EVERGREENS & CANDY-CANE ACCENTS
+  // ORGANIC CLUSTERED MIDNIGHT-SPRUCE GROVES (VARIED HEIGHTS, NATURAL MOUNTAIN GAPS)
   // =========================================================================
-  const evergreenPlacements: Array<[number, number, number]> = [
-    [-8.4, -2.8, 1.32],
-    [-7.8, -5.0, 1.48],
-    [-6.1, -6.9, 1.38],
-    [-3.6, -7.8, 1.25],
-    [-1.2, -8.2, 1.52],
-    [1.4, -8.3, 1.42],
-    [4.4, -7.4, 1.36],
-    [6.8, -5.8, 1.42],
-    [8.2, -3.4, 1.28],
-    [8.7, -0.8, 1.18],
-    [8.4, 3.2, 1.22],
-    [6.9, 5.4, 1.08],
-    [4.5, 6.9, 0.96],
-    [-8.6, 2.3, 1.24],
-    [-7.4, 4.9, 1.12],
-    [-5.1, 6.6, 0.98],
-    [-1.9, -6.2, 1.14],
-    [1.3, -6.3, 1.18],
-    [-6.6, -3.4, 1.06],
-    [6.6, -2.5, 1.10],
+  // Clusters leave open sightlines to the moonlit alpine peaks & aurora, with saplings & tall firs mixed naturally
+  const evergreenPlacements: Array<[number, number, number, number]> = [
+    // West grove behind Sugarplum Bakery
+    [-9.2, -2.6, 1.44, 0.03],
+    [-8.1, -3.8, 0.92, -0.04],
+    [-10.4, -0.6, 1.18, 0.02],
+    [-9.0, 2.2, 1.28, -0.03],
+    [-7.8, 3.5, 0.68, 0.05],
+    [-6.9, 5.2, 0.94, -0.02],
+    [-11.2, 4.4, 1.46, 0.03],
+    // Northwest pond-side cluster (gap opens to northern mountains & aurora)
+    [-6.6, -6.2, 1.32, -0.03],
+    [-5.2, -7.4, 0.82, 0.04],
+    [-8.4, -6.9, 1.52, -0.02],
+    // Subtle deep-back pine accents flanking the central valley vista
+    [-2.3, -7.9, 1.05, 0.03],
+    [-1.4, -8.8, 0.62, -0.04],
+    [1.5, -8.6, 0.78, 0.03],
+    // Northeast grove behind Clocktower Post
+    [6.4, -6.4, 1.48, -0.03],
+    [7.7, -5.0, 0.96, 0.04],
+    [5.2, -7.8, 0.72, -0.05],
+    [8.9, -3.1, 1.26, 0.02],
+    // East alpine grove tucking Evergreen Lodge into the timberline
+    [9.4, -0.4, 1.38, -0.03],
+    [8.6, 2.8, 1.16, 0.04],
+    [7.4, 4.1, 0.64, -0.04],
+    [9.8, 4.6, 1.42, 0.02],
+    [5.9, 6.2, 0.84, -0.03],
+    // Distant valley-floor silhouettes melting into midnight fog
+    [-12.8, -5.4, 1.55, 0.02],
+    [12.4, -4.8, 1.50, -0.02],
+    [-11.6, 7.6, 1.12, 0.03],
+    [11.2, 7.2, 1.08, -0.03],
   ];
-  evergreenPlacements.forEach(([tx, tz, scVal], i) => {
-    const pine = createSnowFlockedPine(scVal, i + 1, snowMat);
-    pine.position.set(tx, groundY(tx, tz) - 0.04, tz);
-    pine.rotation.y = i * 1.15;
+  evergreenPlacements.forEach(([tx, tz, scVal, tilt], i) => {
+    const pine = createSnowFlockedPine(scVal, i + 1, pineSnowMat);
+    pine.position.set(tx, groundY(tx, tz) - 0.06, tz);
+    pine.rotation.set(tilt * 0.6, i * 1.37, tilt);
     dioramaRoot.add(pine);
   });
-
-  for (const [cx, cz, ry] of [
-    [-2.85, 7.65, 0.2],
-    [1.75, 7.65, Math.PI - 0.2],
-    [-3.1, 3.6, 0.5],
-    [3.1, 3.6, Math.PI - 0.5],
-  ]) {
-    const cane = createCandyCane(0.92, peppermintMat);
-    cane.position.set(cx, groundY(cx, cz), cz);
-    cane.rotation.y = ry;
-    dioramaRoot.add(cane);
-  }
 
   // =========================================================================
   // HERO BRASS & CRIMSON STEAM TRAIN (LATHE STACK, HANDRAILS, SPOKED WHEELS & ARCHED CAB)
@@ -2787,9 +2496,23 @@ export function mountVillageScene(
     })
   );
   lampLens.position.set(0, 0.96, 0.985);
-  const headLight = new THREE.PointLight(0xffd27a, 1.85, 7.2, 1.6);
-  headLight.position.set(0, 0.85, 1.75);
-  locoGroup.add(lampHousing, lampRim, lampLens, headLight);
+  const headLight = new THREE.PointLight(0xffcb6b, 2.35, 8.2, 1.6);
+  headLight.position.set(0, 0.85, 1.85);
+  // Subtle cinematic volumetric headlamp light cone illuminating the snowy rails ahead
+  const beamGeo = new THREE.ConeGeometry(0.68, 3.2, 20, 1, true);
+  beamGeo.translate(0, -1.6, 0);
+  beamGeo.rotateX(-Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe29c,
+    transparent: true,
+    opacity: 0.042,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const headBeam = new THREE.Mesh(beamGeo, beamMat);
+  headBeam.position.set(0, 0.96, 1.0);
+  locoGroup.add(lampHousing, lampRim, lampLens, headLight, headBeam);
 
   // True spoked railway driving wheels + animated steel coupling rods on both sides!
   const locoWheels: THREE.Object3D[] = [];
@@ -3108,6 +2831,7 @@ export function mountVillageScene(
   let flurryTimer = 0;
   let clockSpinBoost = 0;
   let clockAngleAccum = 0;
+  const TREE_BRAND_CYCLE: OrnamentBrand[] = ["vercel", "factory", "e2e", "omarchy"];
   let treeCycleIdx = 0;
 
   let activeCameraPreset: CameraPresetId | null = "overview";
@@ -3226,7 +2950,7 @@ export function mountVillageScene(
       triggerOrnamentPlayfulEffect(hit.brand, hit.swayIdx);
       callbacks.onOrnamentClick?.(hit.brand, hit.source);
     } else if (hit.kind === "tree") {
-      const brand = BRAND_ORDER[treeCycleIdx % BRAND_ORDER.length];
+      const brand = TREE_BRAND_CYCLE[treeCycleIdx % TREE_BRAND_CYCLE.length];
       treeCycleIdx += 1;
       triggerOrnamentPlayfulEffect(brand);
       callbacks.onOrnamentClick?.(brand, "tree");
@@ -3286,7 +3010,7 @@ export function mountVillageScene(
       }
 
       lm.porchLight.intensity =
-        (done ? 2.6 + (allDone ? 0.55 : 0) : 0.95) + clickFlash * 2.2;
+        (done ? 3.2 + (allDone ? 0.65 : 0) : 1.85) + clickFlash * 2.2;
       lm.porchLanternMat.emissiveIntensity =
         (done ? 2.45 : 1.45) + clickFlash * 1.85;
       lm.deliveredParcel.visible = done;
@@ -3589,7 +3313,7 @@ export function mountVillageScene(
       }
 
       topperLight.intensity =
-        2.5 + finaleMix * 2.4 + flurryMix * 0.9 + Math.sin(nowSec * (allDone ? 4.2 : 1.9)) * 0.4;
+        1.35 + finaleMix * 1.45 + flurryMix * 0.6 + Math.sin(nowSec * (allDone ? 3.6 : 1.8)) * 0.22;
 
       const twinkleFreq = 2.4 + finaleMix * 3.6 + flurryMix * 2.5;
       for (const b of fairyBulbs) {
@@ -3601,7 +3325,10 @@ export function mountVillageScene(
       }
 
       for (const pl of lamppostLights) {
-        pl.intensity = 1.1 + finaleMix * 1.15;
+        pl.intensity = 1.75 + finaleMix * 1.1;
+      }
+      for (const gl of gatewayLights) {
+        gl.intensity = 2.0 + finaleMix * 0.9;
       }
 
       for (const ar of auroraRibbons) {
