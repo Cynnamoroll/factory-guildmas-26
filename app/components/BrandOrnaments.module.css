@@ -1,0 +1,319 @@
+.ornamentItem {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: top;
+  transform-origin: top center;
+  animation: ornamentSway 5.8s ease-in-out infinite;
+  outline: none;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ornamentItem:hover,
+.ornamentItem:focus-visible,
+.ornamentPinned {
+  z-index: 25;
+}
+
+/* Lively spring-damped pendulum swing triggered on click/tap */
+.ornamentSwinging {
+  animation: ornamentSpringSwing 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+}
+
+.ornamentSvg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 10px 14px rgba(3, 9, 11, 0.62))
+    drop-shadow(0 0 12px rgba(245, 166, 75, 0.14));
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.35s ease;
+}
+
+.ornamentItem:hover .ornamentSvg,
+.ornamentItem:focus-visible .ornamentSvg,
+.ornamentPinned .ornamentSvg {
+  transform: scale(1.08) rotate(-1.5deg);
+  filter: drop-shadow(0 14px 20px rgba(3, 9, 11, 0.72))
+    drop-shadow(0 0 22px rgba(245, 184, 92, 0.42));
+}
+
+.ornamentItem:focus-visible .ornamentSvg {
+  outline: 2px solid #f5a64b;
+  outline-offset: 6px;
+  border-radius: 12px;
+}
+
+/* Golden sparkle burst radiating out when clicked */
+.sparkleBurst {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 35;
+}
+
+.sparkleMote {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe2 0%, #f5c264 55%, rgba(245, 166, 75, 0) 100%);
+  box-shadow: 0 0 10px rgba(255, 224, 130, 0.95);
+  animation: sparklePop 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Tied parchment gift tag revealed on hover, focus, or click-pin */
+.giftTag {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px) rotate(-1.4deg) scale(0.95);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  min-width: 184px;
+  max-width: 238px;
+  padding: 0.48rem 0.78rem 0.52rem 1.2rem;
+  border-radius: 4px 10px 10px 4px;
+  background: linear-gradient(155deg, #fbf4e4 0%, #efe0c1 62%, #e2cca2 100%);
+  color: #1c1914;
+  border: 1px solid rgba(181, 134, 62, 0.72);
+  box-shadow:
+    0 12px 26px rgba(4, 9, 11, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 0.72rem;
+  line-height: 1.32;
+  letter-spacing: 0.01em;
+  text-align: left;
+  white-space: normal;
+  transition:
+    opacity 0.24s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Twine tie & brass eyelet on the left edge of the gift tag */
+.giftTag::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 1.5px;
+  height: 9px;
+  background: linear-gradient(to bottom, #d8a852, #9b7031);
+  transform: translateX(-50%);
+}
+
+.giftTag::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid #9f7028;
+  background: #231d15;
+  transform: translateY(-50%);
+}
+
+.giftTagTitle {
+  display: block;
+  font-family: var(--font-display, Georgia, serif);
+  font-weight: 700;
+  font-size: 0.78rem;
+  color: #161411;
+  margin-bottom: 0.1rem;
+}
+
+.giftTagNote {
+  display: block;
+  color: #463a28;
+  font-size: 0.69rem;
+}
+
+.ornamentItem:hover .giftTag,
+.ornamentItem:focus-visible .giftTag,
+.ornamentPinned .giftTag {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) rotate(-0.6deg) scale(1);
+}
+
+/* Pine Garland Frame */
+.garlandWrap {
+  position: relative;
+  width: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.garlandSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 12px 22px rgba(2, 8, 10, 0.65));
+}
+
+.garlandOrnaments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.garlandSlot {
+  position: absolute;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.fairyBulb {
+  animation: fairyTwinkle 3.8s ease-in-out infinite;
+}
+
+.fairyBulbAlt {
+  animation: fairyTwinkle 4.6s ease-in-out infinite reverse;
+}
+
+/* Festive fairy-light twinkle wave racing across garland on ornament click */
+.garlandWave .fairyBulb,
+.garlandWave .fairyBulbAlt {
+  animation: fairyWaveSurge 0.85s ease-out forwards;
+}
+
+/* Variants */
+.arch {
+  height: 152px;
+}
+
+.valance {
+  height: 118px;
+}
+
+.mantel {
+  height: 136px;
+}
+
+.compact {
+  height: 98px;
+}
+
+@keyframes ornamentSway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(1.7deg);
+  }
+}
+
+@keyframes ornamentSpringSwing {
+  0% {
+    transform: rotate(0deg);
+  }
+  16% {
+    transform: rotate(-14deg);
+  }
+  36% {
+    transform: rotate(11deg);
+  }
+  56% {
+    transform: rotate(-7deg);
+  }
+  74% {
+    transform: rotate(4deg);
+  }
+  88% {
+    transform: rotate(-1.8deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sparklePop {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.35);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(calc(var(--sx) * 0.72), calc(var(--sy) * 0.72)) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx), var(--sy)) scale(0.1);
+  }
+}
+
+@keyframes fairyTwinkle {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fairyWaveSurge {
+  0% {
+    opacity: 0.75;
+    filter: brightness(1);
+  }
+  40% {
+    opacity: 1;
+    filter: brightness(2.15) drop-shadow(0 0 8px rgba(255, 226, 136, 0.95));
+  }
+  100% {
+    opacity: 0.88;
+    filter: brightness(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .arch {
+    height: 116px;
+  }
+  .valance {
+    height: 96px;
+  }
+  .mantel {
+    height: 108px;
+  }
+  .compact {
+    height: 86px;
+  }
+  .giftTag {
+    min-width: 146px;
+    max-width: 192px;
+    font-size: 0.67rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ornamentItem,
+  .ornamentSwinging,
+  .fairyBulb,
+  .fairyBulbAlt,
+  .garlandWave .fairyBulb,
+  .garlandWave .fairyBulbAlt,
+  .sparkleMote {
+    animation: none !important;
+  }
+  .ornamentSvg,
+  .giftTag {
+    transition: none !important;
+  }
+}
