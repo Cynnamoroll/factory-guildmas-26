@@ -275,127 +275,20 @@ textarea {
   flex-shrink: 0;
 }
 
-.site-nav-link-locked {
-  cursor: pointer;
-  border: 1px dashed rgba(164, 178, 184, 0.36);
-  background: rgba(15, 23, 28, 0.44);
-  color: rgba(186, 198, 202, 0.62);
-  opacity: 0.58;
+.site-nav-link-finale {
+  border-color: rgba(245, 166, 75, 0.54);
+  background: linear-gradient(
+    135deg,
+    rgba(66, 36, 18, 0.66) 0%,
+    rgba(19, 34, 38, 0.62) 100%
+  );
+  color: #fff6e4;
 }
 
-.site-nav-code-locked {
-  background: rgba(132, 146, 154, 0.16);
-  border-color: rgba(164, 178, 184, 0.34);
-  color: rgba(196, 206, 210, 0.72);
-}
-
-.site-nav-link-locked:hover,
-.site-nav-link-locked:focus-visible {
-  opacity: 0.88;
-  border-color: rgba(216, 168, 82, 0.62);
-  background: rgba(24, 37, 44, 0.72);
-  color: rgba(238, 232, 220, 0.94);
-  transform: translateY(-1px);
-  box-shadow: 0 5px 14px rgba(1, 5, 8, 0.42);
-}
-
-.site-nav-link-locked:hover .site-nav-code-locked,
-.site-nav-link-locked:focus-visible .site-nav-code-locked {
-  border-color: rgba(216, 168, 82, 0.54);
-  color: rgba(242, 220, 168, 0.94);
-}
-
-/* === LOCKED FINAL D STOP HEIRLOOM PARCHMENT POPUP === */
-.locked-stop-toast {
-  position: fixed;
-  top: 74px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 65;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.78rem;
-  max-width: min(calc(100vw - 28px), 31rem);
-  padding: 0.62rem 0.85rem 0.66rem 1.15rem;
-  border-radius: 6px 12px 12px 6px;
-  background: linear-gradient(155deg, #fbf4e4 0%, #efe0c1 65%, #e2cca2 100%);
-  color: #1b1712;
-  border: 1px solid rgba(181, 134, 62, 0.88);
-  box-shadow:
-    0 18px 40px rgba(2, 6, 10, 0.68),
-    inset 0 1px 0 rgba(255, 255, 255, 0.84);
-  animation: lockedToastSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.locked-stop-eyelet {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid #9f7028;
-  background: #221c14;
-  flex-shrink: 0;
-}
-
-.locked-stop-copy {
-  min-width: 0;
-}
-
-.locked-stop-kicker {
-  display: block;
-  font-family: var(--mono);
-  font-size: 0.58rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #7d5419;
-  margin-bottom: 0.14rem;
-}
-
-.locked-stop-title {
-  display: block;
-  font-family: var(--display);
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: #15120e;
-  line-height: 1.18;
-}
-
-.locked-stop-note {
-  display: block;
-  font-size: 0.74rem;
-  line-height: 1.35;
-  color: #463927;
-  margin-top: 0.14rem;
-}
-
-.locked-stop-close {
-  border: 0;
-  background: rgba(28, 23, 18, 0.08);
-  color: #2d2418;
-  width: 1.48rem;
-  height: 1.48rem;
-  flex-shrink: 0;
-  border-radius: 50%;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  font-size: 0.95rem;
-  line-height: 1;
-}
-
-.locked-stop-close:hover {
-  background: rgba(28, 23, 18, 0.16);
-}
-
-@keyframes lockedToastSlideIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
+.site-nav-link-finale .site-nav-code {
+  background: rgba(245, 166, 75, 0.28);
+  border-color: rgba(247, 220, 146, 0.72);
+  color: #fff2cc;
 }
 
 @media (max-width: 48rem) {
@@ -427,8 +320,7 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .site-nav-link,
-  .site-nav-code,
-  .locked-stop-toast {
+  .site-nav-code {
     transition: none;
     animation: none;
   }

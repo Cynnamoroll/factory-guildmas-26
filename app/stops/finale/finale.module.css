@@ -1,0 +1,623 @@
+.world {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #071220;
+  color: var(--paper, #f6efe2);
+  z-index: 1;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+.canvasReady {
+  opacity: 1;
+}
+
+/* --- Top-Left Floating Station Pill --- */
+.topLeftHud {
+  position: fixed;
+  top: 1.05rem;
+  left: 1.25rem;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.titlePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.72rem;
+  padding: 0.54rem 0.94rem 0.54rem 0.76rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.38);
+  background: rgba(11, 20, 26, 0.76);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 236, 190, 0.14);
+}
+
+.hearthDot {
+  width: 0.58rem;
+  height: 0.58rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #f5b358;
+  box-shadow: 0 0 12px 3px rgba(245, 179, 88, 0.72);
+  transition: background-color 240ms ease, box-shadow 240ms ease;
+}
+
+.hearthDot[data-inside="true"] {
+  background: #ffe18e;
+  box-shadow: 0 0 14px 4px rgba(255, 166, 62, 0.9);
+}
+
+.titleCopy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.06;
+}
+
+.kicker {
+  color: #f5b358;
+  font: 700 0.62rem/1.2 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0.12rem 0 0;
+  font: 600 1.24rem/1.05 var(--display, Georgia, serif);
+  letter-spacing: -0.02em;
+  color: #fbf2de;
+}
+
+.modeTag {
+  padding: 0.25rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.34);
+  background: rgba(216, 168, 82, 0.14);
+  color: #f6e4bc;
+  font: 700 0.6rem/1.15 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* --- Top-Right Floating Controls (Sound Toggle) --- */
+.topRightHud {
+  position: fixed;
+  top: 1.05rem;
+  right: 1.25rem;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.soundToggle {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.52rem;
+  padding: 0.52rem 0.9rem 0.52rem 0.76rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.42);
+  background: rgba(11, 20, 26, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fbf2de;
+  font: 600 0.72rem/1.15 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 236, 190, 0.16);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 160ms ease;
+}
+
+.soundToggle:hover {
+  border-color: rgba(247, 202, 114, 0.85);
+  background: rgba(18, 32, 38, 0.88);
+  transform: translateY(-1px);
+}
+
+.soundDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: rgba(176, 192, 186, 0.5);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.soundDot[data-on="true"] {
+  background: #6ee7b7;
+  box-shadow: 0 0 10px rgba(110, 231, 183, 0.85);
+}
+
+/* --- Tasteful Outdoor Door-Entry Floating Prompt --- */
+.doorPromptWrap {
+  position: fixed;
+  left: 50%;
+  bottom: 5.55rem;
+  transform: translateX(-50%);
+  z-index: 22;
+  pointer-events: none;
+}
+
+.doorPromptPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.58rem;
+  padding: 0.48rem 1.05rem;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 204, 120, 0.52);
+  background: rgba(12, 19, 25, 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fcf1d8;
+  font-size: 0.84rem;
+  font-weight: 500;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  animation: gentleFloat 3.4s ease-in-out infinite;
+}
+
+.doorPromptDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #ffcf6e;
+  box-shadow: 0 0 12px rgba(255, 198, 84, 0.9);
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* --- Compact Keepsake Inspection Card (when a prior day exhibit is focused) --- */
+.keepsakeCard {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 5.75rem;
+  width: min(22.5rem, calc(100vw - 2.5rem));
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  padding: 1.05rem 1.12rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(224, 178, 92, 0.48);
+  background:
+    radial-gradient(circle at 96% 4%, rgba(245, 166, 75, 0.18), transparent 46%),
+    linear-gradient(180deg, rgba(20, 14, 13, 0.9) 0%, rgba(10, 15, 19, 0.94) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #f5ebd7;
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 236, 192, 0.16);
+}
+
+.keepsakeHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.keepsakeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.22rem 0.54rem;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 184, 96, 0.45);
+  background: rgba(216, 168, 82, 0.16);
+  color: #f8d48b;
+  font: 700 0.62rem/1.15 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.keepsakeClose {
+  cursor: pointer;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 168, 82, 0.34);
+  background: rgba(216, 168, 82, 0.1);
+  color: #f4e6c7;
+  font-size: 0.85rem;
+  display: grid;
+  place-items: center;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.keepsakeClose:hover {
+  background: rgba(216, 168, 82, 0.26);
+  border-color: rgba(245, 186, 98, 0.8);
+}
+
+.keepsakeTitle {
+  margin: 0.28rem 0 0;
+  font: 600 1.32rem/1.1 var(--display, Georgia, serif);
+  letter-spacing: -0.02em;
+  color: #fdf4e1;
+}
+
+.keepsakeSubtitle {
+  margin: 0.15rem 0 0;
+  color: #d9b676;
+  font: 600 0.68rem/1.3 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.keepsakeBody {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #e6dfd0;
+}
+
+.keepsakeActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.18rem;
+}
+
+.keepsakeVisitLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  flex: 1 1 auto;
+  padding: 0.54rem 0.92rem;
+  border-radius: 999px;
+  border: 1px solid #f7d594;
+  background: linear-gradient(180deg, #f8be64 0%, #dc8b32 100%);
+  color: #17130d;
+  font-weight: 700;
+  font-size: 0.8rem;
+  text-decoration: none;
+  box-shadow: 0 8px 20px rgba(240, 152, 54, 0.28);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.keepsakeVisitLink:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+
+.keepsakeActionBtn {
+  cursor: pointer;
+  padding: 0.52rem 0.82rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.45);
+  background: rgba(216, 168, 82, 0.14);
+  color: #f8e6c2;
+  font: 600 0.74rem/1.15 var(--mono, ui-monospace, monospace);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.keepsakeActionBtn:hover {
+  background: rgba(216, 168, 82, 0.26);
+  border-color: rgba(245, 194, 102, 0.82);
+}
+
+/* --- Personal Brand Ornament Gift Tag Toast --- */
+.ornamentToast {
+  position: fixed;
+  left: 1.25rem;
+  bottom: 5.75rem;
+  max-width: min(21rem, calc(100vw - 2.5rem));
+  z-index: 29;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.68rem;
+  padding: 0.82rem 0.95rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(230, 184, 96, 0.52);
+  background: linear-gradient(180deg, rgba(22, 16, 14, 0.92) 0%, rgba(11, 18, 22, 0.95) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56);
+}
+
+.ornamentEyelet {
+  width: 0.62rem;
+  height: 0.62rem;
+  margin-top: 0.26rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid #ecc272;
+  background: rgba(255, 214, 128, 0.25);
+}
+
+.ornamentCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+}
+
+.ornamentKicker {
+  color: #e6b662;
+  font: 700 0.58rem/1.2 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.ornamentTitle {
+  font: 600 1.02rem/1.15 var(--display, Georgia, serif);
+  color: #fdf4e1;
+}
+
+.ornamentNote {
+  font-size: 0.8rem;
+  line-height: 1.38;
+  color: #dfd6c5;
+}
+
+.ornamentClose {
+  cursor: pointer;
+  margin-left: auto;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 168, 82, 0.28);
+  background: transparent;
+  color: #e9d9b8;
+  font-size: 0.78rem;
+  display: grid;
+  place-items: center;
+}
+
+.ornamentClose:hover {
+  background: rgba(216, 168, 82, 0.2);
+}
+
+/* --- Bottom Floating Interactive Dock --- */
+.bottomDockWrap {
+  position: fixed;
+  left: 50%;
+  bottom: 1.05rem;
+  transform: translateX(-50%);
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.42rem;
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
+  pointer-events: none;
+}
+
+.whisperBar {
+  margin: 0;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.28);
+  background: rgba(11, 18, 23, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f4e8d0;
+  font-size: 0.77rem;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+.bottomDock {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.34rem;
+  padding: 0.38rem 0.46rem;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 82, 0.4);
+  background: rgba(11, 18, 24, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 236, 188, 0.14);
+}
+
+.pillGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.dockDivider {
+  width: 1px;
+  height: 1.45rem;
+  background: rgba(216, 168, 82, 0.28);
+  margin-inline: 0.12rem;
+}
+
+.dockPill {
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.42rem 0.68rem;
+  background: transparent;
+  color: #e4ded2;
+  font: 600 0.68rem/1.15 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.03em;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.dockPill:hover {
+  color: #fff7e4;
+  background: rgba(216, 168, 82, 0.18);
+}
+
+.dockPill[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(235, 190, 102, 0.94) 0%, rgba(196, 140, 54, 0.95) 100%);
+  color: #161410;
+  border-color: rgba(255, 232, 178, 0.6);
+}
+
+.primaryCta {
+  cursor: pointer;
+  border: 1px solid #f7d594;
+  border-radius: 999px;
+  padding: 0.48rem 1.05rem;
+  background: linear-gradient(180deg, #f8be64 0%, #dc8b32 100%);
+  color: #17130d;
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 22px rgba(240, 152, 54, 0.34);
+  transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+}
+
+.primaryCta:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(240, 152, 54, 0.48);
+}
+
+.secondaryCta {
+  cursor: pointer;
+  border: 1px solid rgba(216, 168, 82, 0.38);
+  border-radius: 999px;
+  padding: 0.44rem 0.82rem;
+  background: rgba(216, 168, 82, 0.12);
+  color: #f6e7c6;
+  font: 600 0.7rem/1.15 var(--mono, ui-monospace, monospace);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.secondaryCta:hover {
+  background: rgba(216, 168, 82, 0.24);
+  border-color: rgba(245, 196, 104, 0.78);
+}
+
+/* --- WebGL Fallback (strictly rendered only if WebGL fails) --- */
+.fallbackWrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 5.5rem 1.5rem 2rem;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(245, 166, 75, 0.22), transparent 55%),
+    linear-gradient(180deg, #071220 0%, #1a120e 100%);
+}
+
+.fallbackCard {
+  max-width: 34rem;
+  padding: 1.75rem;
+  border-radius: 1.1rem;
+  border: 1px solid rgba(216, 168, 82, 0.42);
+  background: rgba(15, 18, 22, 0.88);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.fallbackCard h2 {
+  margin: 0.25rem 0 0.65rem;
+  font: 600 1.65rem/1.15 var(--display, Georgia, serif);
+  color: #fdf4e1;
+}
+
+.fallbackCard p {
+  margin: 0 0 1.1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #e4dcd0;
+}
+
+.fallbackLinks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.fallbackLinks a {
+  display: block;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(216, 168, 82, 0.36);
+  background: rgba(216, 168, 82, 0.12);
+  color: #fcecd0;
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.fallbackLinks a:hover {
+  background: rgba(216, 168, 82, 0.24);
+}
+
+@media (max-width: 72rem) {
+  .bottomDock {
+    flex-wrap: wrap;
+    white-space: normal;
+    border-radius: 1.1rem;
+    padding: 0.5rem 0.65rem;
+  }
+  .dockDivider,
+  .modeTag {
+    display: none;
+  }
+}
+
+@media (max-width: 44rem) {
+  .topLeftHud {
+    top: 4.5rem;
+    left: 0.75rem;
+  }
+  .topRightHud {
+    top: 4.5rem;
+    right: 0.75rem;
+  }
+  .keepsakeCard {
+    right: 0.75rem;
+    bottom: 8.2rem;
+    width: calc(100vw - 1.5rem);
+  }
+  .ornamentToast {
+    left: 0.75rem;
+    bottom: 8.2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas,
+  .doorPromptPill,
+  .hearthDot,
+  .soundToggle,
+  .dockPill,
+  .primaryCta {
+    animation: none;
+    transition: none;
+  }
+}

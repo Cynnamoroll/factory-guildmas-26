@@ -1,5 +1,6 @@
 export const stations = [
   {
+    id: "d",
     code: "D",
     href: "/stops/d",
     name: "Midnight Dispatch",
@@ -11,6 +12,7 @@ export const stations = [
       "Read the conductor’s verified Omarchy Automation ledger: 214 merged PRs in 7 days and 1,699 stale issues triaged on the night shift.",
   },
   {
+    id: "r",
     code: "R",
     href: "/stops/r",
     name: "Radio Car",
@@ -22,6 +24,7 @@ export const stations = [
       "Tune the shortwave dial (muted until you click) beside the official @FactoryDevs livestream replay and signed-in entry guide.",
   },
   {
+    id: "o",
     code: "O",
     href: "/stops/o",
     name: "Gingerbread Junction",
@@ -33,6 +36,7 @@ export const stations = [
       "Command the snowy 3D gingerbread railway: route the festive train, deliver parcels, and illuminate the alpine Christmas square.",
   },
   {
+    id: "i",
     code: "I",
     href: "/stops/i",
     name: "Last Parcel",
@@ -43,17 +47,21 @@ export const stations = [
     description:
       "Step inside the 3D Christmas freight workshop to inspect the locally verified Omarchy #16481 model-usage patch preview.",
   },
+  {
+    id: "finale",
+    code: "D",
+    href: "/stops/finale",
+    name: "Gingerbread Hearth",
+    shortName: "Finale",
+    line: "Day 5 gingerbread house",
+    action: "Step inside the gingerbread house",
+    statusLabel: "Day 5 Finale · Cozy 3D gingerbread house",
+    description:
+      "Click the front door of the snowy 3D gingerbread house to step inside and revisit all four prior stops, including Stop O’s snow globe.",
+  },
 ] as const;
 
-export type StationCode = (typeof stations)[number]["code"];
-
-export const LOCKED_FINAL_STOP = {
-  code: "D",
-  name: "Final Stop",
-  shortName: "Finale",
-  shortMeta: "Wait until Dec 10",
-  kicker: "STOP D · NOT YET OPEN",
-  toastTitle: "Final D Stop — Wait Until December 10th",
-  toastNote:
-    "The final Guildmas challenge is not out yet. Wait until December 10th to board the last D stop.",
-} as const;
+export type Station = (typeof stations)[number];
+export type StationId = Station["id"];
+export type StationCode = Station["code"];
+export type StationHref = Station["href"];

@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { LOCKED_FINAL_STOP, stations, type StationCode } from "../stations";
+import { stations, type StationHref } from "../stations";
 import type { OrnamentBrand } from "./BrandOrnaments";
 import { ORNAMENT_GIFT_TAGS } from "./three-ornaments";
 import { HeroTrainScene, type HeroCameraPreset } from "./HeroTrainScene";
 import styles from "../home.module.css";
 
-const TICKET_SHORT_META: Record<StationCode, string> = {
-  D: "Verified run · 214 PRs",
-  R: "Shortwave car · Official replay",
-  O: "Playable 3D gingerbread world",
-  I: "Local #16481 · Upstream pending",
+const TICKET_SHORT_META: Record<StationHref, string> = {
+  "/stops/d": "Verified run · 214 PRs",
+  "/stops/r": "Shortwave car · Official replay",
+  "/stops/o": "Playable 3D gingerbread world",
+  "/stops/i": "Local #16481 · Upstream pending",
+  "/stops/finale": "Cozy 3D gingerbread house · Click door",
 };
 
 const CAMERA_PRESETS: ReadonlyArray<{ id: HeroCameraPreset; label: string }> = [
@@ -21,22 +22,18 @@ const CAMERA_PRESETS: ReadonlyArray<{ id: HeroCameraPreset; label: string }> = [
   { id: "locomotive", label: "Locomotive" },
 ];
 
-type ActiveToast =
-  | { kind: "ornament"; brand: OrnamentBrand }
-  | { kind: "locked-stop" };
-
 export function InteractiveHero() {
   const [cameraPreset, setCameraPreset] = useState<HeroCameraPreset>("viaduct");
   const [presetTick, setPresetTick] = useState(0);
   const [burstSignal, setBurstSignal] = useState(0);
   const [flurryActive, setFlurryActive] = useState(false);
-  const [activeToast, setActiveToast] = useState<ActiveToast | null>(null);
+  const [activeBrand, setActiveBrand] = useState<OrnamentBrand | null>(null);
 
   const flurryTimerRef = useRef<number | null>(null);
   const tagTimerRef = useRef<number | null>(null);
 
   const dismissToast = () => {
-    setActiveToast(null);
+    setActiveBrand(null);
     if (tagTimerRef.current !== null) {
       window.clearTimeout(tagTimerRef.current);
       tagTimerRef.current = null;
@@ -51,7 +48,7 @@ export function InteractiveHero() {
   }, []);
 
   useEffect(() => {
-    if (!activeToast) return;
+    if (!activeBrand) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         dismissToast();
@@ -59,7 +56,7 @@ export function InteractiveHero() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeToast]);
+  }, [activeBrand]);
 
   const handleSelectPreset = (id: HeroCameraPreset) => {
     setCameraPreset(id);
@@ -76,21 +73,12 @@ export function InteractiveHero() {
   };
 
   const handleOrnamentClick = (brand: OrnamentBrand) => {
-    setActiveToast({ kind: "ornament", brand });
+    setActiveBrand(brand);
     if (tagTimerRef.current !== null) window.clearTimeout(tagTimerRef.current);
     tagTimerRef.current = window.setTimeout(() => {
-      setActiveToast(null);
+      setActiveBrand(null);
       tagTimerRef.current = null;
     }, 5200);
-  };
-
-  const handleLockedStopClick = () => {
-    setActiveToast({ kind: "locked-stop" });
-    if (tagTimerRef.current !== null) window.clearTimeout(tagTimerRef.current);
-    tagTimerRef.current = window.setTimeout(() => {
-      setActiveToast(null);
-      tagTimerRef.current = null;
-    }, 5500);
   };
 
   return (
@@ -158,41 +146,23 @@ export function InteractiveHero() {
         </button>
       </div>
 
-      {/* Heirloom Parchment Gift-Tag Toast on 3D Ornament Click or Locked Final D Stop */}
-      {activeToast && (
+      {/* Heirloom Parchment Gift-Tag Toast on 3D Ornament Click */}
+      {activeBrand && (
         <div className={styles.giftToast} role="status" aria-live="polite">
           <span className={styles.giftToastEyelet} aria-hidden="true" />
           <div>
-            {activeToast.kind === "ornament" ? (
-              <>
-                <strong className={styles.giftToastTitle}>
-                  {ORNAMENT_GIFT_TAGS[activeToast.brand].title}
-                </strong>
-                <span className={styles.giftToastNote}>
-                  {ORNAMENT_GIFT_TAGS[activeToast.brand].note} — a personal Night Shift thank-you
-                </span>
-              </>
-            ) : (
-              <>
-                <span className={styles.giftToastKicker}>
-                  {LOCKED_FINAL_STOP.kicker}
-                </span>
-                <strong className={styles.giftToastTitle}>
-                  {LOCKED_FINAL_STOP.toastTitle}
-                </strong>
-                <span className={styles.giftToastNote}>
-                  {LOCKED_FINAL_STOP.toastNote}
-                </span>
-              </>
-            )}
+            <strong className={styles.giftToastTitle}>
+              {ORNAMENT_GIFT_TAGS[activeBrand].title}
+            </strong>
+            <span className={styles.giftToastNote}>
+              {ORNAMENT_GIFT_TAGS[activeBrand].note} — a personal Night Shift thank-you
+            </span>
           </div>
           <button
             type="button"
             className={styles.giftToastClose}
             onClick={dismissToast}
-            aria-label={
-              activeToast.kind === "ornament" ? "Dismiss gift tag" : "Dismiss notice"
-            }
+            aria-label="Dismiss gift tag"
           >
             ×
           </button>
@@ -211,60 +181,33 @@ export function InteractiveHero() {
         </div>
 
         <ol className={styles.ticketDock} role="list">
-          {stations.map(({ code, href, name }) => (
-            <li key={code}>
-              <Link
-                href={href}
-                className={`${styles.dockTicket} ${
-                  code === "O" ? styles.dockTicketFeatured : ""
-                }`.trim()}
-              >
-                <span className={styles.dockStamp} aria-hidden="true">
-                  {code}
-                </span>
-                <span className={styles.dockInfo}>
-                  <strong>{name}</strong>
-                  <small>{TICKET_SHORT_META[code]}</small>
-                </span>
-                <span className={styles.dockArrow} aria-hidden="true">
-                  →
-                </span>
-              </Link>
-            </li>
-          ))}
-
-          <li key="D-final">
-            <button
-              type="button"
-              onClick={handleLockedStopClick}
-              aria-label={`Stop ${LOCKED_FINAL_STOP.code}: ${LOCKED_FINAL_STOP.name} — locked until December 10th`}
-              aria-expanded={activeToast?.kind === "locked-stop"}
-              className={`${styles.dockTicket} ${styles.dockTicketLocked}`.trim()}
-            >
-              <span className={styles.dockStamp} aria-hidden="true">
-                {LOCKED_FINAL_STOP.code}
-              </span>
-              <span className={styles.dockInfo}>
-                <strong>{LOCKED_FINAL_STOP.name}</strong>
-                <small>{LOCKED_FINAL_STOP.shortMeta}</small>
-              </span>
-              <span className={styles.dockLock} aria-hidden="true">
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+          {stations.map(({ id, code, href, name }) => {
+            const accentClass =
+              id === "finale"
+                ? styles.dockTicketFinale
+                : id === "o"
+                  ? styles.dockTicketFeatured
+                  : "";
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  className={`${styles.dockTicket} ${accentClass}`.trim()}
                 >
-                  <rect x="3" y="7.2" width="10" height="7" rx="1.8" />
-                  <path d="M5.2 7.2V5.1a2.8 2.8 0 0 1 5.6 0v2.1" />
-                </svg>
-              </span>
-            </button>
-          </li>
+                  <span className={styles.dockStamp} aria-hidden="true">
+                    {code}
+                  </span>
+                  <span className={styles.dockInfo}>
+                    <strong>{name}</strong>
+                    <small>{TICKET_SHORT_META[href]}</small>
+                  </span>
+                  <span className={styles.dockArrow} aria-hidden="true">
+                    →
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </section>
