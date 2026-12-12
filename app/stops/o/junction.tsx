@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BrandOrnament, type OrnamentBrand } from "../../components/BrandOrnaments";
 import {
   CAMERA_PRESETS,
@@ -12,7 +12,9 @@ import {
   type CameraPresetId,
   type SwitchId,
 } from "./routes";
-import type { ScreenMarker, SkyMood, TreeLightMode, VillageSceneHandle } from "./village";
+import ScenePreview from "../../components/ScenePreview";
+import type { Tabletop } from "./tabletop";
+import type { SkyMood, TreeLightMode, VillageSceneHandle } from "./village";
 import { VillageAudio } from "./village-audio";
 import styles from "./junction.module.css";
 
@@ -66,19 +68,6 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function probeWebGL(): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    const gl =
-      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
-      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false });
-    return Boolean(gl);
-  } catch {
-    return false;
-  }
-}
-
 export default function Junction() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<VillageSceneHandle | null>(null);
@@ -94,10 +83,14 @@ export default function Junction() {
   const [delivered, setDelivered] = useState<[boolean, boolean, boolean]>([false, false, false]);
   const [inTransit, setInTransit] = useState(false);
   const [activePreset, setActivePreset] = useState<CameraPresetId | null>("overview");
-  const [markers, setMarkers] = useState<ScreenMarker[]>([]);
+  const tableRef = useRef<Tabletop | null>(null);
+  const targetInside = useRef(false);
+  const moveFocus = useRef(false);
+  const pendingShake = useRef(false);
+  const reverseRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewMode] = useState<"3d" | "map">("3d");
   const [webglFailed, setWebglFailed] = useState(false);
-  const [inside, setInside] = useState(false);
+  const [phase, setPhase] = useState<"outside" | "entering" | "inside" | "leaving">("outside");
   const [explore, setExplore] = useState(false);
   const [ready, setReady] = useState(false);
   const entranceRef = useRef<HTMLButtonElement>(null);
@@ -119,7 +112,7 @@ export default function Junction() {
     source: "tree" | "archway" | "topper";
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>(
-    "Choose the matching track, then dispatch the Express."
+    "Tap a cottage or the signal to choose a track. Tap the train to dispatch.",
   );
   const [mapTrainBranch, setMapTrainBranch] = useState<SwitchId>("a");
   const [mapTrainPhase, setMapTrainPhase] = useState<"depot" | "outbound" | "arrived">("depot");
@@ -148,26 +141,23 @@ export default function Junction() {
     timersRef.current = [];
   }, []);
 
-  const showOrnamentSpotlight = useCallback(
-    (brand: OrnamentBrand, source: "tree" | "archway" | "topper") => {
-      if (spotlightTimerRef.current !== null) {
-        window.clearTimeout(spotlightTimerRef.current);
-      }
-      setSpotlight({ brand, source });
-      const info = ORNAMENT_SPOTLIGHTS[brand];
-      const place =
-        source === "topper"
-          ? "crowning the Grand Village Tree"
-          : source === "archway"
-            ? "on the Station Archway"
-            : "on the Grand Village Tree";
-      setStatusMessage(`${info.title} ornament ${place} — ${info.detail}`);
-      spotlightTimerRef.current = window.setTimeout(() => {
-        setSpotlight(null);
-      }, 5200);
-    },
-    []
-  );
+  const showOrnamentSpotlight = useCallback((brand: OrnamentBrand, source: "tree" | "archway" | "topper") => {
+    if (spotlightTimerRef.current !== null) {
+      window.clearTimeout(spotlightTimerRef.current);
+    }
+    setSpotlight({ brand, source });
+    const info = ORNAMENT_SPOTLIGHTS[brand];
+    const place =
+      source === "topper"
+        ? "crowning the Grand Village Tree"
+        : source === "archway"
+          ? "on the Station Archway"
+          : "on the Grand Village Tree";
+    setStatusMessage(`${info.title} ornament ${place} — ${info.detail}`);
+    spotlightTimerRef.current = window.setTimeout(() => {
+      setSpotlight(null);
+    }, 5200);
+  }, []);
 
   useEffect(() => {
     const rm = prefersReducedMotion();
@@ -176,104 +166,131 @@ export default function Junction() {
     if (!mq) return;
     const onChange = () => {
       setReducedMotion(mq.matches);
-      sceneRef.current?.setReducedMotion(mq.matches);
+      tableRef.current?.setReducedMotion(mq.matches);
     };
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
-  useEffect(() => {
-    if (viewMode !== "3d" || webglFailed) return;
-    const el = stageRef.current;
-    if (!el) return;
+  const fail = useCallback(() => {
+    setReady(false);
+    setWebglFailed(true);
+    setViewMode("map");
+    setSpotlight(null);
+    setExplore(false);
+    setStatusMessage("3D unavailable. Choose a track on the map and dispatch the Express.");
+  }, []);
 
-    if (!probeWebGL()) {
-      setWebglFailed(true);
-      setViewMode("map");
+  const attachVillage = useEffectEvent((village: VillageSceneHandle) => {
+    sceneRef.current = village;
+    village.setSwitch(selectedSwitch);
+    village.setDelivered(delivered);
+    village.setSkyMood(skyMood);
+    if (currentConsignment) village.setActiveConsignmentColor(currentConsignment.accent);
+  });
+  const sendFromTrain = useEffectEvent(() => {
+    if (inTransitRef.current) return;
+    if (allDelivered) {
+      getAudio().playWhistle();
+      setStatusMessage("The Night Shift is complete. Replay to send more parcels.");
       return;
     }
+    setExplore(false);
+    handleDispatch();
+  });
 
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || webglFailed) return;
     let cancelled = false;
-    let handle: VillageSceneHandle | null = null;
-
-    import("./village")
-      .then(({ mountVillageScene }) => {
-        if (cancelled || !stageRef.current) return;
-        try {
-          handle = mountVillageScene(stageRef.current, {
-            onMarkers: (m) => setMarkers(m),
-            onContextLost: () => {
-              setWebglFailed(true);
-              setViewMode("map");
-              setStatusMessage("3D context unavailable — switched seamlessly to the alpine Track Map.");
-            },
-            onCameraPresetChange: (preset) => setActivePreset(preset),
-            onLandmarkClick: (id) => {
-              const r = routeById(id);
-              if (!inTransitRef.current) {
-                setSelectedSwitch(id);
-              }
-              if (id === "b") {
-                getAudio().playBellToll();
-              } else {
-                getAudio().playHearthWarmth();
-              }
-              setStatusMessage(r.interactiveNote);
-            },
-            onOrnamentClick: (brand, source) => {
-              getAudio().playMusicBox(BRAND_SOUND_SEEDS[brand]);
-              showOrnamentSpotlight(brand, source);
-            },
-            onSnowmanClick: () => {
-              getAudio().playMusicBox(4);
-              setStatusMessage("Snowman twirls and tips his top hat in a puff of frosty sparkles!");
-            },
-            onTreeLightModeChange: (mode) => {
-              const modeSeed = Object.keys(TREE_MODE_LABELS).indexOf(mode);
-              getAudio().playMusicBox(Math.max(0, modeSeed));
-              setStatusMessage(`Grand Tree light show shimmered to ${TREE_MODE_LABELS[mode]}!`);
-            },
-            onLocomotiveWhistle: () => {
-              getAudio().playWhistle();
-              setStatusMessage("Droid Express sounds its warm brass steam whistle into the night!");
-            },
-            onSwitchStandClick: (nextId) => {
-              getAudio().playSwitchClack();
-              setSelectedSwitch(nextId);
-              const r = routeById(nextId);
-              setStatusMessage(`Brass semaphore thrown to Track ${r.code} — ${r.name}.`);
-            },
-          });
-          sceneRef.current = handle;
-          handle.setReducedMotion(prefersReducedMotion());
-          handle.setInside(inside, true);
-          setReady(true);
-          handle.setSwitch(selectedSwitch);
-          handle.setDelivered(delivered);
-          handle.setSkyMood(skyMood);
-          if (currentConsignment) {
-            handle.setActiveConsignmentColor(currentConsignment.accent);
-          }
-        } catch {
-          setWebglFailed(true);
-          setViewMode("map");
-        }
+    let table: Tabletop | null = null;
+    let hasBackdrop = false;
+    let hasFrame = false;
+    function reveal() {
+      if (cancelled || !table || !hasBackdrop || !hasFrame) return;
+      setReady(true);
+      if (pendingShake.current) {
+        table.shake();
+        pendingShake.current = false;
+      }
+      if (targetInside.current) table.visit(true);
+    }
+    const background = new Image();
+    background.src = "/junction/carriage.webp";
+    background
+      .decode()
+      .then(() => {
+        hasBackdrop = true;
+        reveal();
       })
       .catch(() => {
-        if (!cancelled) {
-          setWebglFailed(true);
-          setViewMode("map");
-        }
+        if (!cancelled) fail();
+      });
+
+    import("./tabletop")
+      .then(({ mountTabletop }) => {
+        if (cancelled || !el.isConnected) return;
+        table = mountTabletop(el, {
+          onReady: () => {
+            hasFrame = true;
+            reveal();
+          },
+          onVillage: attachVillage,
+          onFailure: () => {
+            if (!cancelled) fail();
+          },
+          onSettled: (value) => {
+            if (cancelled || targetInside.current !== value) return;
+            setPhase(value ? "inside" : "outside");
+          },
+          onTrainClick: sendFromTrain,
+          onCameraPresetChange: (preset) => setActivePreset(preset),
+          onLandmarkClick: (id) => {
+            const r = routeById(id);
+            if (!inTransitRef.current) {
+              setSelectedSwitch(id);
+            }
+            if (id === "b") {
+              getAudio().playBellToll();
+            } else {
+              getAudio().playHearthWarmth();
+            }
+            setStatusMessage(r.interactiveNote);
+          },
+          onOrnamentClick: (brand, source) => {
+            getAudio().playMusicBox(BRAND_SOUND_SEEDS[brand]);
+            showOrnamentSpotlight(brand, source);
+          },
+          onSnowmanClick: () => {
+            getAudio().playMusicBox(4);
+            setStatusMessage("Snowman twirls and tips his top hat in a puff of frosty sparkles!");
+          },
+          onTreeLightModeChange: (mode) => {
+            const modeSeed = Object.keys(TREE_MODE_LABELS).indexOf(mode);
+            getAudio().playMusicBox(Math.max(0, modeSeed));
+            setStatusMessage(`Grand Tree light show shimmered to ${TREE_MODE_LABELS[mode]}!`);
+          },
+          onSwitchStandClick: (nextId) => {
+            getAudio().playSwitchClack();
+            setSelectedSwitch(nextId);
+            const r = routeById(nextId);
+            setStatusMessage(`Brass semaphore thrown to Track ${r.code} — ${r.name}.`);
+          },
+        });
+        tableRef.current = table;
+        table.setReducedMotion(prefersReducedMotion());
+      })
+      .catch(() => {
+        if (!cancelled) fail();
       });
 
     return () => {
       cancelled = true;
-      handle?.dispose();
-      setReady(false);
+      table?.dispose();
+      tableRef.current = null;
       sceneRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, webglFailed]);
+  }, [webglFailed, fail]);
 
   useEffect(() => {
     sceneRef.current?.setSwitch(selectedSwitch);
@@ -282,10 +299,6 @@ export default function Junction() {
   useEffect(() => {
     sceneRef.current?.setDelivered(delivered);
   }, [delivered]);
-
-  useEffect(() => {
-    sceneRef.current?.setReducedMotion(reducedMotion);
-  }, [reducedMotion]);
 
   useEffect(() => {
     sceneRef.current?.setSkyMood(skyMood);
@@ -310,28 +323,14 @@ export default function Junction() {
 
   const handleSelectSwitch = useCallback(
     (id: SwitchId) => {
-      if (inTransit) return;
+      if (inTransitRef.current) return;
       getAudio().playSwitchClack();
+      if (viewMode === "3d") sceneRef.current?.triggerLandmarkEffect(id);
       setSelectedSwitch(id);
       const r = routeById(id);
       setStatusMessage(`Switch thrown to Track ${r.code} — ${r.name}.`);
     },
-    [getAudio, inTransit]
-  );
-
-  const handlePinClick = useCallback(
-    (id: SwitchId) => {
-      if (inTransit) return;
-      setSelectedSwitch(id);
-      sceneRef.current?.triggerLandmarkEffect(id);
-      if (id === "b") {
-        getAudio().playBellToll();
-      } else {
-        getAudio().playHearthWarmth();
-      }
-      setStatusMessage(routeById(id).interactiveNote);
-    },
-    [getAudio, inTransit]
+    [getAudio, viewMode],
   );
 
   const handleCameraPreset = useCallback((preset: CameraPresetId) => {
@@ -340,26 +339,27 @@ export default function Junction() {
   }, []);
 
   const handleSnowFlurry = useCallback(() => {
-    sceneRef.current?.triggerSnowFlurry();
+    if (phase === "outside") {
+      if (ready) tableRef.current?.shake();
+      else pendingShake.current = true;
+    } else sceneRef.current?.triggerSnowFlurry();
     getAudio().playSnowglobeWhoosh();
     setFlurryActive(true);
-    setStatusMessage("A fresh flurry over Gingerbread Junction!");
+    if (phase === "inside") setStatusMessage("A fresh flurry over Gingerbread Junction!");
     if (flurryTimerRef.current !== null) {
       window.clearTimeout(flurryTimerRef.current);
     }
     flurryTimerRef.current = window.setTimeout(() => {
       setFlurryActive(false);
     }, 5200);
-  }, [getAudio]);
+  }, [getAudio, phase, ready]);
 
   const handleCycleSkyMood = useCallback(() => {
-    setSkyMood((prev) => {
-      const next = SKY_MOOD_ORDER[(SKY_MOOD_ORDER.indexOf(prev) + 1) % SKY_MOOD_ORDER.length];
-      getAudio().playMusicBox(SKY_MOOD_ORDER.indexOf(next));
-      setStatusMessage(`Sky mood shifted to ${SKY_MOOD_LABELS[next].full}.`);
-      return next;
-    });
-  }, [getAudio]);
+    const next = SKY_MOOD_ORDER[(SKY_MOOD_ORDER.indexOf(skyMood) + 1) % SKY_MOOD_ORDER.length];
+    getAudio().playMusicBox(SKY_MOOD_ORDER.indexOf(next));
+    setStatusMessage(`Sky mood shifted to ${SKY_MOOD_LABELS[next].full}.`);
+    setSkyMood(next);
+  }, [getAudio, skyMood]);
 
   const handleFireworks = useCallback(() => {
     sceneRef.current?.triggerFireworksShow();
@@ -403,7 +403,7 @@ export default function Junction() {
   }, [clearTimers, viewMode]);
 
   const handleDispatch = useCallback(() => {
-    if (inTransit) return;
+    if (inTransit || inTransitRef.current) return;
     if (allDelivered || !currentConsignment || currentConsignmentRouteIndex === null) {
       handleReset();
       return;
@@ -414,75 +414,65 @@ export default function Junction() {
     const willDeliver = chosenIdx === currentConsignmentRouteIndex;
     const instant = reducedMotion || viewMode === "map";
 
+    inTransitRef.current = true;
     setInTransit(true);
     setMapTrainBranch(selectedSwitch);
     setMapTrainPhase("outbound");
     setStatusMessage(`Night Express departing on Track ${chosenRoute.code} toward ${chosenRoute.name}…`);
     getAudio().playWhistle();
 
-    sceneRef.current?.startTrip(selectedSwitch, willDeliver);
+    if (viewMode === "3d") sceneRef.current?.startTrip(selectedSwitch, willDeliver);
+    const deliver = () => {
+      const next: [boolean, boolean, boolean] = [...delivered];
+      next[chosenIdx] = true;
+      setDelivered(next);
+      const complete = next.every(Boolean);
+      if (!instant) {
+        if (complete) getAudio().playFireworkPop();
+        else getAudio().playMusicBox(chosenIdx + 1);
+      }
+      setStatusMessage(
+        complete
+          ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
+          : chosenRoute.deliveredNote,
+      );
+    };
 
     if (instant) {
       const doneTimer = window.setTimeout(
         () => {
           if (willDeliver) {
-            setDelivered((prev) => {
-              const next: [boolean, boolean, boolean] = [...prev];
-              next[chosenIdx] = true;
-              const total = next.filter(Boolean).length;
-              setStatusMessage(
-                total === 3
-                  ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
-                  : chosenRoute.deliveredNote
-              );
-              return next;
-            });
+            deliver();
           } else {
             setStatusMessage(chosenRoute.wrongHint);
           }
           setMapTrainPhase("depot");
           setInTransit(false);
         },
-        viewMode === "map" && !reducedMotion ? 650 : 40
+        viewMode === "map" && !reducedMotion ? 650 : 40,
       );
       timersRef.current.push(doneTimer);
       return;
     }
 
+    const finish = () => {
+      // A map or globe visit can suspend the 3D loop before it parks the train.
+      sceneRef.current?.cancelTrip();
+      setMapTrainPhase("depot");
+      setInTransit(false);
+    };
     if (willDeliver) {
       const arriveTimer = window.setTimeout(() => {
         setMapTrainPhase("arrived");
-        setStatusMessage(
-          `Transferring ${currentConsignment.parcel} onto the ${chosenRoute.name} porch…`
-        );
+        setStatusMessage(`Transferring ${currentConsignment.parcel} onto the ${chosenRoute.name} porch…`);
       }, TIMINGS.arrivalMs);
 
       const deliverTimer = window.setTimeout(
-        () => {
-          setDelivered((prev) => {
-            const next: [boolean, boolean, boolean] = [...prev];
-            next[chosenIdx] = true;
-            const total = next.filter(Boolean).length;
-            if (total === 3) {
-              getAudio().playFireworkPop();
-            } else {
-              getAudio().playMusicBox(chosenIdx + 1);
-            }
-            setStatusMessage(
-              total === 3
-                ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
-                : chosenRoute.deliveredNote
-            );
-            return next;
-          });
-        },
-        TIMINGS.arrivalMs + Math.round(TIMINGS.transferMs * 0.85)
+        deliver,
+        TIMINGS.arrivalMs + Math.round(TIMINGS.transferMs * 0.85),
       );
 
-      const finishTimer = window.setTimeout(() => {
-        setMapTrainPhase("depot");
-        setInTransit(false);
-      }, TIMINGS.deliveryMs);
+      const finishTimer = window.setTimeout(finish, TIMINGS.deliveryMs);
 
       timersRef.current.push(arriveTimer, deliverTimer, finishTimer);
     } else {
@@ -490,13 +480,10 @@ export default function Junction() {
         () => {
           setStatusMessage(chosenRoute.wrongHint);
         },
-        Math.round(TIMINGS.tripMs * 0.52)
+        Math.round(TIMINGS.tripMs * 0.52),
       );
 
-      const finishTimer = window.setTimeout(() => {
-        setMapTrainPhase("depot");
-        setInTransit(false);
-      }, TIMINGS.tripMs);
+      const finishTimer = window.setTimeout(finish, TIMINGS.tripMs);
 
       timersRef.current.push(wrongTimer, finishTimer);
     }
@@ -504,6 +491,7 @@ export default function Junction() {
     allDelivered,
     currentConsignment,
     currentConsignmentRouteIndex,
+    delivered,
     getAudio,
     handleReset,
     inTransit,
@@ -512,77 +500,72 @@ export default function Junction() {
     viewMode,
   ]);
 
+  useLayoutEffect(() => {
+    if (!webglFailed) tableRef.current?.showMap(viewMode === "map");
+  }, [viewMode, webglFailed]);
+
   const handleToggleView = useCallback(() => {
     if (webglFailed) return;
     setSpotlight(null);
     setExplore(false);
-    setActivePreset("overview");
+    if (!inTransitRef.current)
+      setStatusMessage(
+        viewMode === "3d"
+          ? "Choose a matching track on the map, then dispatch the Express."
+          : "Tap a cottage or the signal to choose a track. Tap the train to dispatch.",
+      );
     setViewMode((prev) => (prev === "3d" ? "map" : "3d"));
     requestAnimationFrame(() => viewToggleRef.current?.focus());
-  }, [webglFailed]);
+  }, [webglFailed, viewMode]);
 
-  const exterior = !inside && viewMode === "3d" && !webglFailed;
+  const exterior = phase === "outside" && viewMode === "3d" && !webglFailed;
+  const moving = viewMode === "3d" && (phase === "entering" || phase === "leaving");
   function visit(value: boolean) {
-    sceneRef.current?.setInside(value);
-    setInside(value);
+    targetInside.current = value;
+    moveFocus.current = true;
+    setPhase(value ? "entering" : "leaving");
     setExplore(false);
     setSpotlight(null);
-    requestAnimationFrame(() => (value ? exitRef : entranceRef).current?.focus({ preventScroll: true }));
+    if (ready) {
+      tableRef.current?.visit(value);
+    } else if (!value) {
+      setPhase("outside");
+    }
   }
+
+  useEffect(() => {
+    if (!moveFocus.current || viewMode !== "3d") return;
+    const node = moving ? reverseRef.current : exterior ? entranceRef.current : exitRef.current;
+    if (!moving) moveFocus.current = false;
+    if (document.activeElement === document.body) node?.focus({ preventScroll: true });
+  }, [phase, moving, viewMode, exterior]);
 
   return (
     <section
       className={styles.world}
       data-exterior={exterior}
       data-ready={ready}
+      data-scene-ready={ready}
+      data-phase={phase}
       aria-label="Stop O: Gingerbread Junction"
       data-mode={viewMode}
       data-finale={allDelivered ? "true" : "false"}
       data-flurry={flurryActive ? "true" : "false"}
     >
-      {viewMode === "3d" && !webglFailed ? (
-        <>
-          <div
-            ref={stageRef}
-            className={styles.canvasHost}
-            aria-label={
-              exterior
-                ? "Gingerbread village under glass, with a working clockwork train"
-                : "Interactive 3D Gingerbread Village world. Drag to orbit, scroll to zoom, click buildings or ornaments to interact."
-            }
-          />
-
-          <div className={styles.pinLayer} hidden={exterior}>
-            {!explore &&
-              !inTransit &&
-              activePreset === "overview" &&
-              markers.map((m) => {
-                const idx = routeIndexById(m.id);
-                const route = ROUTES[idx];
-                const isSelected = selectedSwitch === m.id;
-                const isDone = delivered[idx];
-                if (!m.visible) return null;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={styles.pin}
-                    data-selected={isSelected ? "true" : "false"}
-                    data-delivered={isDone ? "true" : "false"}
-                    style={{
-                      transform: `translate(${Math.round(m.x)}px, ${Math.round(m.y)}px) translate(-50%, -50%)`,
-                    }}
-                    onClick={() => handlePinClick(m.id)}
-                    disabled={inTransit}
-                    aria-label={`Select Track ${m.code}: ${route.name}${isDone ? " (delivered)" : ""}`}
-                  >
-                    <span className={styles.pinCode}>{isDone ? "✓" : m.code}</span>
-                  </button>
-                );
-              })}
-          </div>
-        </>
-      ) : (
+      <ScenePreview scene="o" ready={ready} failed={webglFailed || viewMode === "map"} />
+      {!webglFailed && (
+        <div
+          ref={stageRef}
+          className={styles.canvasHost}
+          hidden={viewMode !== "3d"}
+          aria-label={
+            exterior
+              ? "Gingerbread village under glass, with a working clockwork train"
+              : "Interactive 3D Gingerbread Village. Drag to orbit, tap a landmark to switch tracks and tap the train to dispatch."
+          }
+        />
+      )}
+      {viewMode === "map" && (
         <TrackMapFallback
           selectedSwitch={selectedSwitch}
           delivered={delivered}
@@ -596,34 +579,40 @@ export default function Junction() {
         />
       )}
 
-      {exterior ? (
-        <div className={styles.invitation}>
-          <h1 className="rail-title">
-            Gingerbread
-            <br />
-            Junction
-          </h1>
-          <div className={styles.inviteActions}>
-            <button
-              type="button"
-              className="rail-action"
-              ref={entranceRef}
-              onClick={() => visit(true)}
-              disabled={!ready}
-            >
-              {ready ? "Enter village" : "Winding up…"}
-            </button>
-            <button
-              type="button"
-              className="rail-secondary"
-              onClick={handleSnowFlurry}
-              disabled={!ready}
-              aria-label="Shake snow globe"
-            >
-              {flurryActive ? "Snowing…" : "Shake"}
-            </button>
+      {moving ? (
+        <button
+          ref={reverseRef}
+          className={`rail-secondary ${styles.reverse}`}
+          type="button"
+          onClick={() => visit(phase === "leaving")}
+        >
+          {phase === "entering" ? "Back to globe" : "Enter village"}
+        </button>
+      ) : exterior ? (
+        <>
+          <div data-scene-tap="" className={styles.glass} aria-hidden="true" onClick={() => visit(true)} />
+          <div data-scene-tap="" className={styles.base} aria-hidden="true" onClick={handleSnowFlurry} />
+          <div className={styles.invitation}>
+            <h1 className="rail-title">
+              Gingerbread
+              <br />
+              Junction
+            </h1>
+            <div className={styles.inviteActions}>
+              <button type="button" className="rail-action" ref={entranceRef} onClick={() => visit(true)}>
+                Enter village
+              </button>
+              <button
+                type="button"
+                className="rail-secondary"
+                onClick={handleSnowFlurry}
+                aria-label="Shake snow globe"
+              >
+                {flurryActive ? "Snowing…" : "Shake"}
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       ) : (
         <>
           <div className={styles.topbar}>
@@ -665,7 +654,7 @@ export default function Junction() {
                       setStatusMessage(
                         explore
                           ? "Choose the matching track, then dispatch the Express."
-                          : "Drag to orbit. Tap the village, train or tree to play."
+                          : "Drag to orbit. Tap the village, train or tree to play.",
                       );
                   }}
                 >
@@ -762,40 +751,34 @@ export default function Junction() {
                   </p>
                 </div>
                 {!allDelivered && (
-                  <div className={styles.switchRow} role="radiogroup" aria-label="Track switches">
-                    {ROUTES.map((route, idx) => (
-                      <button
-                        key={route.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selectedSwitch === route.id}
-                        aria-label={`Track ${route.code}: ${route.name}${delivered[idx] ? " (delivered)" : ""}`}
-                        tabIndex={selectedSwitch === route.id ? 0 : -1}
-                        disabled={inTransit}
-                        data-delivered={delivered[idx]}
-                        onKeyDown={(e) => {
-                          const direction = ["ArrowRight", "ArrowDown"].includes(e.key)
-                            ? 1
-                            : ["ArrowLeft", "ArrowUp"].includes(e.key)
-                              ? -1
-                              : 0;
-                          if (!direction) return;
-                          e.preventDefault();
-                          const next = (idx + direction + ROUTES.length) % ROUTES.length;
-                          handleSelectSwitch(ROUTES[next].id);
-                          e.currentTarget.parentElement?.querySelectorAll("button")[next].focus();
-                        }}
-                        onClick={() => handleSelectSwitch(route.id)}
-                      >
-                        <span>{delivered[idx] ? "✓" : route.code}</span>
-                        {route.shortName}
-                      </button>
-                    ))}
-                  </div>
+                  <label className={styles.routeControl}>
+                    <span>Track switch</span>
+                    <select
+                      aria-label="Track switch"
+                      value={selectedSwitch}
+                      disabled={inTransit}
+                      onFocus={() => sceneRef.current?.highlight(selectedSwitch)}
+                      onBlur={() => sceneRef.current?.highlight(null)}
+                      onChange={(e) => {
+                        const id = e.currentTarget.value as SwitchId;
+                        handleSelectSwitch(id);
+                        sceneRef.current?.highlight(id);
+                      }}
+                    >
+                      {ROUTES.map((route, i) => (
+                        <option key={route.id} value={route.id}>
+                          {route.code} · {route.shortName}
+                          {delivered[i] ? " ✓" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
                 <button
                   type="button"
                   className="rail-action"
+                  onFocus={() => sceneRef.current?.highlight("train")}
+                  onBlur={() => sceneRef.current?.highlight(null)}
                   onClick={handleDispatch}
                   disabled={inTransit}
                 >

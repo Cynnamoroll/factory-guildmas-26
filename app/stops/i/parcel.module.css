@@ -7,6 +7,11 @@
   background: #0b1214;
   color: var(--cream);
 }
+@media (min-aspect-ratio: 156/100) {
+  .workshop [data-scene-preview="i"] img {
+    object-position: 67.2% 50%;
+  }
+}
 .atelier,
 .scene,
 .shade {
@@ -18,6 +23,19 @@
 .atelier {
   background: url("/parcel/atelier.webp") center top / 100% 65% no-repeat;
   transition: filter 0.6s;
+}
+.workshop[data-renderer="loading"] .atelier {
+  visibility: hidden;
+}
+@media (min-aspect-ratio: 104/100) {
+  .atelier::before {
+    content: "";
+    position: absolute;
+    inset: 63% 0 0;
+    background:
+      linear-gradient(#080503 0%, #1005029c 20%, #1c080575 48%, #100502ce),
+      url("/parcel/walnut.webp") center top / cover;
+  }
 }
 .atelier::after {
   content: "";
@@ -48,9 +66,52 @@
   cursor: grabbing;
 }
 .workshop:not([data-renderer="webgl"]) .scene {
-  visibility: hidden;
+  opacity: 0;
+}
+.workshop[data-renderer="loading"] .scene {
+  cursor: progress;
+}
+.workshop[data-renderer="fallback"] .scene {
+  pointer-events: none;
+}
+.marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 32;
+  pointer-events: none;
+  width: max-content;
+  translate: calc(-50% + var(--shift, 0px)) -58px;
+  background: #170f0bea;
+  color: var(--cream);
+  border: 1px solid var(--brass);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: 500 15px/1.2 var(--display);
+  box-shadow: 0 2px 12px #130704a6;
+}
+.marker::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - var(--shift, 0px));
+  top: 57px;
+  width: 32px;
+  height: 32px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 2px solid #ffdf8d;
+  box-shadow:
+    0 0 0 1px #6d3514,
+    0 0 15px #ffad35,
+    inset 0 0 16px #ffca5da1;
+}
+.copy,
+.actions,
+.foot {
+  z-index: 33;
 }
 .shade {
+  z-index: 31;
   pointer-events: none;
   background:
     linear-gradient(90deg, #080a08ab, #07090795 23%, transparent 44%),
@@ -203,7 +264,16 @@
   border-radius: 8px;
   padding: 8px 16px;
 }
+.keepsakes summary {
+  min-height: 44px;
+  padding: 12px 0;
+  margin-top: 12px;
+  color: var(--gold);
+  cursor: pointer;
+}
 .fallback {
+  cursor: pointer;
+  border: 0;
   position: absolute;
   left: 64%;
   top: 50%;
@@ -215,7 +285,7 @@
   background:
     linear-gradient(90deg, transparent 42%, #7d0420 42%, #c42229 56%, transparent 56%),
     linear-gradient(transparent 42%, #890c1d 42%, #c42229 56%, transparent 56%),
-    url("/parcel/stag.webp") center/cover;
+    url("/parcel/stag.webp") center/cover #ead1a4;
   box-shadow:
     inset -3px -5px 16px #30150999,
     0 10px 30px #000b;

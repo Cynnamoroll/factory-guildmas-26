@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CHANNELS, MAX_FREQ, MIN_FREQ } from "./stations-data";
+import type { RadioTextures } from "./radio-textures";
 
 type Parent = THREE.Object3D;
 type Surface = THREE.Material;
@@ -56,16 +57,11 @@ export function canvasMap(w: number, h: number, paint: (ctx: CanvasRenderingCont
   return map;
 }
 
-export function materials(loader: THREE.TextureLoader) {
-  const load = (name: string) => {
-    const map = loader.load(`/radio/${name}.webp`);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping;
-    map.anisotropy = 4;
-    return map;
-  };
-  const map = load("walnut");
-  const cloth = load("jacquard");
+export function materials({ walnut: map, jacquard: cloth }: RadioTextures) {
+  for (const texture of [map, cloth]) {
+    texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
+    texture.anisotropy = 4;
+  }
   const walnut = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.003, roughness: 0.34 });
   const dark = walnut.clone();
   dark.color.set(0x813d29);

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { preload } from "react-dom";
+import ScenePreview from "../../components/ScenePreview";
+import { previewFrame, type PreviewFrame } from "./framing";
 import type {
   CameraPreset,
   DispatchPhase,
@@ -17,6 +20,14 @@ const views = [
   ["chute", "Bay 05"],
 ] as const;
 const thanks = ["Vercel", "Factory", "E2E", "Omarchy"];
+const assets = { wood: "/parcel/walnut.webp", paper: "/parcel/stag.webp", backdrop: "/parcel/atelier.webp" };
+
+async function decode(src: string) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+}
 
 function Manifest() {
   return (
@@ -56,7 +67,11 @@ function Manifest() {
 }
 
 export default function ParcelPreview() {
+  for (const src of Object.values(assets)) preload(src, { as: "image" });
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const highlightRef = useRef<HTMLDivElement>(null);
+  const pending = useRef<"dispatch" | [number, number, PreviewFrame?] | null>(null);
+  const loadingPress = useRef<{ id: number; x: number; y: number; frame?: PreviewFrame } | null>(null);
   const sceneRef = useRef<WorkshopSceneHandle | undefined>(undefined);
   const manifest = useRef<HTMLDialogElement>(null);
   const controls = useRef<HTMLDialogElement>(null);
@@ -69,11 +84,24 @@ export default function ParcelPreview() {
   const [flurry, setFlurry] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [notice, setNotice] = useState("");
+  const [queued, setQueued] = useState(false);
+
+  function fallbackDispatch(instant: boolean) {
+    if (instant) setPhase("arrived");
+    else {
+      setPhase("dispatching");
+      fallbackTimer.current = window.setTimeout(() => {
+        fallbackTimer.current = undefined;
+        setPhase("arrived");
+      }, 1350);
+    }
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current!;
     const controller = new AbortController();
     const { signal } = controller;
+    const interaction = new AbortController();
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     function motion() {
       sceneRef.current?.setReducedMotion(media.matches);
@@ -88,11 +116,25 @@ export default function ParcelPreview() {
     media.addEventListener("change", motion, { signal });
 
     function fallback() {
-      if (signal.aborted) return;
+      if (signal.aborted || interaction.signal.aborted) return;
+      interaction.abort();
       sceneRef.current?.dispose();
       sceneRef.current = undefined;
       setRenderer("fallback");
-      setPhase((current) => (current === "dispatching" ? "ready" : current));
+      setQueued(false);
+      loadingPress.current = null;
+      clearTimeout(timer.current);
+      setNotice(
+        pending.current && pending.current !== "dispatch"
+          ? "3D unavailable. Use the illustrated parcel."
+          : "",
+      );
+      if (pending.current === "dispatch") fallbackDispatch(media.matches);
+      else
+        setPhase((current) =>
+          current === "dispatching" ? "arrived" : current === "returning" ? "ready" : current,
+        );
+      pending.current = null;
       controls.current?.close();
     }
     function respond(event: WorkshopEvent, detail?: string) {
@@ -109,25 +151,48 @@ export default function ParcelPreview() {
     canvas.addEventListener("webglcontextlost", fallback, { signal });
     async function start() {
       try {
-        const { mountScene } = await import("./parcel-scene");
-        if (signal.aborted) return;
-        const scene = await mountScene(
+        const [{ mountScene }, wood, paper] = await Promise.all([
+          import("./parcel-scene"),
+          decode(assets.wood),
+          decode(assets.paper),
+          decode(assets.backdrop),
+        ]);
+        if (interaction.signal.aborted) return;
+        const scene = mountScene(
           canvas,
           {
+            wood,
+            paper,
+            highlight: highlightRef.current!,
+            onManifest: () => manifest.current?.showModal(),
+            onFailure: fallback,
             initialReducedMotion: media.matches,
-            onPhaseChange: setPhase,
+            onPhaseChange: (next) => {
+              setPhase(next);
+              if (next === "dispatching" || next === "returning" || media.matches) {
+                setPreset("workshop");
+                setNotice("");
+              }
+            },
             onMoodChange: setMood,
             onFlurryChange: setFlurry,
             onWorkshopEvent: respond,
             onUserOrbit: () => setPreset(null),
           },
-          signal,
+          interaction.signal,
         );
-        if (signal.aborted) return scene?.dispose();
+        if (interaction.signal.aborted) return scene?.dispose();
         if (!scene) return fallback();
-        scene.setReducedMotion(media.matches);
         sceneRef.current = scene;
         setRenderer("webgl");
+        setQueued(false);
+        const startAction = pending.current;
+        pending.current = null;
+        if (startAction) {
+          setNotice("");
+          if (startAction === "dispatch") scene.dispatch();
+          else scene.tap(...startAction);
+        }
       } catch {
         fallback();
       }
@@ -135,6 +200,7 @@ export default function ParcelPreview() {
     void start();
     return () => {
       controller.abort();
+      interaction.abort();
       sceneRef.current?.dispose();
       sceneRef.current = undefined;
       clearTimeout(timer.current);
@@ -143,6 +209,13 @@ export default function ParcelPreview() {
   }, []);
 
   function dispatch() {
+    if (renderer === "loading" && !sceneRef.current) {
+      pending.current = pending.current === "dispatch" ? null : "dispatch";
+      setQueued(!!pending.current);
+      setNotice(pending.current ? "Dispatch queued" : "");
+      return;
+    }
+    sceneRef.current?.highlight(null);
     setPreset("workshop");
     setNotice("");
     if (phase !== "ready") {
@@ -153,14 +226,7 @@ export default function ParcelPreview() {
         setPhase("ready");
       }
     } else if (sceneRef.current) sceneRef.current.dispatch();
-    else if (reduced) setPhase("arrived");
-    else {
-      setPhase("dispatching");
-      fallbackTimer.current = window.setTimeout(() => {
-        fallbackTimer.current = undefined;
-        setPhase("arrived");
-      }, 1350);
-    }
+    else fallbackDispatch(reduced);
   }
 
   function inspect(view: CameraPreset) {
@@ -173,7 +239,9 @@ export default function ParcelPreview() {
       ? "Bay 05 · Practice complete"
       : phase === "dispatching"
         ? "En route to Bay 05"
-        : "Stop I · Omarchy #16481";
+        : phase === "returning"
+          ? "Returning to the workshop"
+          : "Stop I · Omarchy #16481";
   const dialogProps = {
     className: styles.dialog,
     onClick: (e: React.MouseEvent<HTMLDialogElement>) => {
@@ -184,25 +252,68 @@ export default function ParcelPreview() {
     <section
       className={styles.workshop}
       aria-label="Last Parcel workshop"
+      data-scene-ready={renderer === "webgl"}
       data-renderer={renderer}
+      data-phase={phase}
       data-mood={mood}
       data-preset={preset}
     >
+      <ScenePreview scene="i" ready={renderer === "webgl"} failed={renderer === "fallback"} />
       <div className={styles.atelier} aria-hidden="true" />
       <canvas
         ref={canvasRef}
+        data-scene-tap="pointer"
         className={styles.scene}
-        aria-label="Wrapped Omarchy parcel on a brass conveyor. Drag to look around, or use Workshop controls."
+        aria-label="Tap the parcel or stamp to dispatch, the tag for the manifest or the seal to check it. Drag to look around, or use Workshop controls."
         aria-hidden={renderer !== "webgl"}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0 || sceneRef.current) {
+            loadingPress.current = null;
+            return;
+          }
+          loadingPress.current = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            frame: previewFrame(event.currentTarget),
+          };
+        }}
+        onPointerCancel={() => {
+          loadingPress.current = null;
+        }}
+        onPointerUp={(event) => {
+          const start = loadingPress.current;
+          loadingPress.current = null;
+          if (
+            !start ||
+            start.id !== event.pointerId ||
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5
+          )
+            return;
+          if (sceneRef.current) {
+            sceneRef.current.tap(event.clientX, event.clientY, start.frame);
+            return;
+          }
+          if (pending.current) return;
+          pending.current = [event.clientX, event.clientY, start.frame];
+          setNotice("Preparing the workshop…");
+        }}
       />
+      <div className={styles.marker} ref={highlightRef} hidden aria-hidden="true" />
       {renderer === "fallback" && (
-        <div className={styles.fallback} data-phase={phase} aria-label="Illustrated parcel">
+        <button
+          className={styles.fallback}
+          data-phase={phase}
+          aria-label="Dispatch illustrated parcel"
+          onClick={dispatch}
+          disabled={phase !== "ready"}
+        >
           <span>
             Omarchy
             <br />№ 16481
           </span>
           {phase === "arrived" && <strong>Bay 05</strong>}
-        </div>
+        </button>
       )}
       <div className={styles.shade} />
       <header className={styles.copy}>
@@ -216,16 +327,33 @@ export default function ParcelPreview() {
         </p>
       </header>
       <div className={styles.actions}>
-        <button className="rail-action" onClick={dispatch} disabled={renderer === "loading"}>
+        <button
+          className="rail-action"
+          onClick={dispatch}
+          disabled={phase === "returning"}
+          onFocus={(e) => {
+            if (phase === "ready" && e.currentTarget.matches(":focus-visible"))
+              sceneRef.current?.highlight("parcel");
+          }}
+          onBlur={() => sceneRef.current?.highlight(null)}
+        >
           {phase === "ready"
-            ? "Practice dispatch"
+            ? queued
+              ? "Cancel dispatch"
+              : "Practice dispatch"
             : phase === "dispatching"
               ? "Cancel dispatch"
-              : "Reset parcel"}
+              : phase === "returning"
+                ? "Returning…"
+                : "Reset parcel"}
         </button>
         <button
           className="rail-secondary"
           aria-haspopup="dialog"
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) sceneRef.current?.highlight("tag");
+          }}
+          onBlur={() => sceneRef.current?.highlight(null)}
           onClick={() => manifest.current?.showModal()}
         >
           Manifest
@@ -233,9 +361,10 @@ export default function ParcelPreview() {
       </div>
       <footer className={styles.foot}>
         <span role="status">{notice}</span>
-        {renderer === "webgl" && (
+        {renderer !== "fallback" && (
           <button
             className="rail-secondary"
+            disabled={renderer === "loading"}
             aria-haspopup="dialog"
             onClick={() => controls.current?.showModal()}
           >
@@ -280,8 +409,8 @@ export default function ParcelPreview() {
           </button>
           <h2 id="controls">Workshop controls</h2>
           <p>
-            Drag to look around, pinch or scroll to zoom. Tap the parcel, candles or keepsakes, or use the
-            controls below.
+            Tap the parcel or stamp to dispatch, the tag for the manifest, or the wax seal to check it. Drag
+            to look around. Pinch or scroll to zoom.
           </p>
           <h3>Look closer</h3>
           <div className={styles.tools}>
@@ -321,20 +450,22 @@ export default function ParcelPreview() {
               </button>
             )}
           </div>
-          <h3>Personal thank-yous</h3>
-          <div className={styles.tools}>
-            {thanks.map((brand, i) => (
-              <button
-                key={brand}
-                onClick={() => {
-                  inspect("ornaments");
-                  sceneRef.current?.twirl(i);
-                }}
-              >
-                {brand}
-              </button>
-            ))}
-          </div>
+          <details className={styles.keepsakes}>
+            <summary>Personal thank-yous</summary>
+            <div className={styles.tools}>
+              {thanks.map((brand, i) => (
+                <button
+                  key={brand}
+                  onClick={() => {
+                    inspect("ornaments");
+                    sceneRef.current?.twirl(i);
+                  }}
+                >
+                  {brand}
+                </button>
+              ))}
+            </div>
+          </details>
         </div>
       </dialog>
     </section>

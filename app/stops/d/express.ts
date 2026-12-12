@@ -17,6 +17,8 @@ import {
   type Palette,
 } from "./world-geometry";
 import { lantern } from "./station";
+import { carriage, coachOffsets, gauge } from "./circuit";
+import { mountainPass } from "./mountain-pass";
 
 function viaduct(root: THREE.Group, m: Palette) {
   const bed = group(root);
@@ -57,8 +59,6 @@ function viaduct(root: THREE.Group, m: Palette) {
     cylinder(bed, m.iron, 0.033, 1.71, [x, 0.83, -1.23], 0.073);
     lantern(bed, m, [x, 1.8, -1.23], 0.79);
   }
-  for (let x = -16; x < 28.75; x += 0.49) box(bed, m.oak, [0.18, 0.075, 1.94], [x, -0.036, 0]);
-  for (const z of [-0.57, 0.57]) box(bed, m.iron, [44.8, 0.11, 0.089], [6.4, 0.031, z]);
   batch(bed);
 }
 
@@ -66,6 +66,7 @@ export function railway(parent: THREE.Group, m: Palette) {
   const track = group(parent, -3.42, 0, 0.23);
   track.rotation.y = 0.895;
   viaduct(track, m);
+  mountainPass(track, m);
   const express = group(track, 0, 0.094, 0);
   const engine = group(express);
   const red = paint(0xb01624, 0.36, 0.33);
@@ -111,12 +112,17 @@ export function railway(parent: THREE.Group, m: Palette) {
   for (const sign of [-1, 1]) {
     rod(engine, red, [-2.64, 0.124, 0], [-2.29, 0.124, sign * 0.94], 0.059);
     cylinder(engine, black, 0.111, 0.218, [-2.116, 0.622, 0.777 * sign]).rotation.z = Math.PI / 2;
-    const lead = at(engine, createSpokedWheel(0.246, m.iron, m.brass), -1.587, 0.25, 0.65 * sign);
+    const lead = at(engine, createSpokedWheel(0.246, m.iron, m.brass), -1.587, 0.25, gauge * 0.5 * sign);
     lead.rotation.z = 0.25;
   }
   const amber = new THREE.MeshBasicMaterial({ color: 0xffc561 });
+  const cars = [express];
+  const trucks: { truck: THREE.Group; offset: number }[] = [];
+  const links: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
-    const car = group(engine, 4.08 + i * 4.16, 0, 0);
+    const car = group(track, 0, 0.094, 0);
+    cars.push(car);
+    links.push(box(track, m.iron, [1, 0.11, 0.15], [0, 0.599, 0]));
     box(car, i % 2 ? red : m.pine, [3.856, 1.365, 1.44], [0, 1.098, 0], 0.083);
     box(car, m.brass, [3.87, 0.066, 1.47], [0, 0.817, 0]);
     box(car, black, [4.014, 0.179, 1.617], [0, 1.776, 0], 0.08);
@@ -128,12 +134,17 @@ export function railway(parent: THREE.Group, m: Palette) {
       box(car, m.oak, [0.494, 0.036, 1.522], [x, 1.44, 0]);
       halo(car, m.haze, 0xff8927, 1.84, [x, 1.244, 0.814], 0.35);
     }
-    for (const x of [-1.16, 1.16]) at(car, createBogieTruck(0.214, black, m.brass), x);
+    for (const x of [-1.16, 1.16]) {
+      const truck = at(track, createBogieTruck(0.214, black, m.brass, gauge), 0, 0.094);
+      trucks.push({ truck, offset: coachOffsets[i + 1] + x });
+      batch(truck);
+    }
+    batch(car);
   }
   batch(engine);
   const wheels: THREE.Group[] = [],
     rods: THREE.Mesh[] = [];
-  for (const z of [-0.694, 0.694]) {
+  for (const z of [-gauge / 2, gauge / 2]) {
     for (const x of [-0.864, 0.046, 0.956]) {
       const wheel = at(express, createSpokedWheel(0.408, black, m.brass, 12), x, 0.433, z);
       ring(wheel, red, 0.36, 0.041, [0, 0, 0.043]);
@@ -141,16 +152,35 @@ export function railway(parent: THREE.Group, m: Palette) {
       batch(wheel);
       wheels.push(wheel);
     }
-    rods.push(box(express, m.brass, [1.98, 0.061, 0.047], [0, 0.431, z * 1.17], 0.019));
+    rods.push(box(express, m.brass, [1.98, 0.061, 0.047], [0, 0.431, z * 1.29], 0.019));
   }
-  function move(x: number) {
-    express.position.x = x;
-    const angle = -x / 0.433;
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3();
+  function move(distance: number, mileage: number) {
+    cars.forEach((car, i) => {
+      const pose = carriage(distance - coachOffsets[i], i ? 1.16 : 0.91);
+      car.position.set(pose.x, 0.094, pose.z);
+      car.rotation.y = pose.yaw;
+      if (!i) return;
+      const previous = cars[i - 1],
+        link = links[i - 1];
+      a.set(1.85, 0.5, 0).applyQuaternion(previous.quaternion).add(previous.position);
+      b.set(-1.85, 0.5, 0).applyQuaternion(car.quaternion).add(car.position);
+      link.position.lerpVectors(a, b, 0.5);
+      link.scale.x = a.distanceTo(b);
+      link.rotation.y = Math.atan2(a.z - b.z, b.x - a.x);
+    });
+    trucks.forEach(({ truck, offset }) => {
+      const pose = carriage(distance - offset, 0.36);
+      truck.position.set(pose.x, 0.094, pose.z);
+      truck.rotation.y = pose.yaw;
+    });
+    const angle = mileage / 0.433;
     for (const wheel of wheels) wheel.rotation.z = angle;
     for (const bar of rods) {
       bar.position.x = 0.046 + Math.cos(angle) * 0.22;
       bar.position.y = 0.433 + Math.sin(angle) * 0.22;
     }
   }
-  return { move, stack };
+  return { move, stack, track, cars };
 }

@@ -1,85 +1,131 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { preload } from "react-dom";
+import ScenePreview from "../../components/ScenePreview";
 import type { OrnamentBrand } from "../../components/BrandOrnaments";
 import { DispatchLedger } from "./DispatchLedger";
 import { ORNAMENT_GIFT_TAGS } from "./dispatch-data";
-import type { CameraPreset, SignalAspect, SignalYardHandle } from "./signal-yard-world";
+import type { Ride, SignalYardHandle, YardAction } from "./signal-yard-world";
 import styles from "./station.module.css";
 
-const views: Record<CameraPreset, string> = {
-  overview: "Overview",
-  tower: "Signal Tower",
-  gantry: "Ornaments",
-  viaduct: "Viaduct",
-};
+const assets = ["study", "fir", "snowfir", "alps"] as const;
+const source = (name: string) => `/dispatch/${name}.webp`;
+async function decode(name: string) {
+  const image = new Image();
+  image.src = source(name);
+  await image.decode();
+  return image;
+}
+
+type Pending = YardAction | Parameters<SignalYardHandle["pick"]>;
+
+function openingTap(host: HTMLElement, x: number, y: number): Parameters<SignalYardHandle["pick"]> {
+  const image = host.closest("section")?.querySelector<HTMLImageElement>("[data-scene-preview] img");
+  if (!image?.naturalWidth || !image.naturalHeight) {
+    const rect = host.getBoundingClientRect();
+    return [(x - rect.left) / rect.width, (y - rect.top) / rect.height];
+  }
+  // Undo centered object-fit: cover while the selected frame is still on screen.
+  const rect = image.getBoundingClientRect();
+  const scale = Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
+  return [
+    0.5 + (x - rect.left - rect.width / 2) / (scale * image.naturalWidth),
+    0.5 + (y - rect.top - rect.height / 2) / (scale * image.naturalHeight),
+    {
+      aspect: image.naturalWidth / image.naturalHeight,
+      // The phone view was captured at 375×667 CSS pixels, not its 2x image height.
+      short: image.currentSrc.endsWith("/d-phone.webp"),
+    },
+  ];
+}
 
 export function SignalYardScene() {
+  for (const name of assets) preload(source(name), { as: "image" });
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<SignalYardHandle | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const controls = useRef<HTMLDetailsElement>(null);
-  const timeout = useRef<number>(0);
+  const timeout = useRef(0);
+  const pending = useRef<Pending[]>([]);
   const [stage, setStage] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [view, setView] = useState<CameraPreset>("overview");
-  const [aspect, setAspect] = useState<SignalAspect>("clear");
-  const [count, setCount] = useState(0);
+  const [ride, setRide] = useState<Ride>("yard");
+  const [clear, setClear] = useState(true);
   const [message, setMessage] = useState("");
-  const [paused, setPaused] = useState(false);
-  const [reading, setReading] = useState(false);
-
+  const [queued, setQueued] = useState(false);
+  const ready = stage === "ready",
+    failed = stage === "unavailable";
+  const yard = ride === "yard" || ride === "away";
   const announce = useCallback((text: string) => {
     window.clearTimeout(timeout.current);
     setMessage(text);
-    timeout.current = window.setTimeout(() => setMessage(""), 4400);
+    timeout.current = window.setTimeout(() => setMessage(""), 4200);
   }, []);
-
   const showLedger = useCallback(() => {
-    if (controls.current) controls.current.open = false;
-    if (dialog.current) dialog.current.scrollTop = 0;
-    dialog.current?.showModal();
-    setReading(true);
+    const book = dialog.current;
+    if (!book) return;
+    book.showModal();
+    book.scrollTop = 0;
+    world.current?.suspend(true);
   }, []);
-
+  function act(action: Pending) {
+    if (!ready || !world.current) {
+      pending.current.push(action);
+      setQueued(true);
+    } else if (typeof action === "string") world.current.activate(action);
+    else world.current.pick(...action);
+  }
   useEffect(() => {
     let alive = true;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const motion = () => setPaused(reduce.matches);
-    motion();
-    reduce.addEventListener("change", motion);
+    const update = () => world.current?.suspend(document.hidden || !!dialog.current?.open);
+    const motion = () => world.current?.setReduced(reduce.matches);
     const unavailable = () => {
       if (!alive) return;
       world.current?.dispose();
       world.current = null;
       setStage("unavailable");
+      setRide("yard");
+      pending.current = [];
     };
-    import("./signal-yard-world")
-      .then(({ mountSignalYardWorld }) => {
+    document.addEventListener("visibilitychange", update);
+    reduce.addEventListener("change", motion);
+    Promise.all([import("./signal-yard-world"), Promise.all(assets.map(decode))])
+      .then(([{ mountSignalYardWorld }, [study, fir, snowfir]]) => {
         if (!alive || !host.current) return;
-        world.current = mountSignalYardWorld(host.current, {
-          onOrnamentClick(brand) {
-            const gift = ORNAMENT_GIFT_TAGS[brand];
-            announce(`Thank you, ${gift.title}. ${gift.note}.`);
+        world.current = mountSignalYardWorld(
+          host.current,
+          { study, fir, snowfir },
+          {
+            onReady() {
+              if (!alive) return;
+              update();
+              setStage("ready");
+              setQueued(false);
+              for (const item of pending.current.splice(0)) {
+                if (typeof item === "string") world.current?.activate(item);
+                else world.current?.pick(...item);
+              }
+            },
+            onRide(next) {
+              if (!alive) return;
+              setMessage("");
+              setRide(next);
+            },
+            onSignal: setClear,
+            onOrnamentClick(brand) {
+              const gift = ORNAMENT_GIFT_TAGS[brand];
+              announce(`Thank you, ${gift.title}. ${gift.note}.`);
+            },
+            onLedger: showLedger,
+            onFailure: unavailable,
           },
-          onSemaphoreToggle(next) {
-            setAspect(next);
-            announce(
-              next === "clear" ? "Signal clear. Mainline open." : "Amber caution. Siding inspection.",
-            );
-          },
-          onDispatch() {
-            setCount((previous) => previous + 1);
-            announce("The Midnight Express is off across the viaduct.");
-          },
-          onLedger: showLedger,
-          onFailure: unavailable,
-        });
-        if (world.current) setStage("ready");
-        else unavailable();
+        );
+        if (!world.current) unavailable();
       })
       .catch(unavailable);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", update);
       reduce.removeEventListener("change", motion);
       window.clearTimeout(timeout.current);
       world.current?.dispose();
@@ -87,31 +133,33 @@ export function SignalYardScene() {
     };
   }, [announce, showLedger]);
 
-  useEffect(() => {
-    const update = () => world.current?.setPaused(paused || reading || document.hidden);
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, [paused, reading, stage]);
-
-  function closeControls() {
-    if (controls.current?.open) {
-      controls.current.open = false;
-      controls.current.querySelector("summary")?.focus();
-    }
-  }
-
-  function choose(next: CameraPreset) {
-    setView(next);
-    world.current?.setCameraPreset(next);
-    closeControls();
+  function focus(action: YardAction) {
+    return {
+      onFocus: () => world.current?.highlight(action),
+      onBlur: () => world.current?.highlight(null),
+    };
   }
 
   return (
-    <section className={styles.stage} aria-labelledby="dispatch-title">
-      <div ref={host} className={styles.canvas} onPointerDown={closeControls} aria-hidden="true" />
+    <section
+      className={styles.stage}
+      data-scene-ready={ready}
+      data-ride={ride}
+      aria-labelledby="dispatch-title"
+    >
+      <ScenePreview scene="d" ready={ready} failed={failed} />
+      <div
+        ref={host}
+        className={styles.canvas}
+        data-scene-tap=""
+        aria-hidden="true"
+        onClick={(e) => {
+          if (stage !== "loading") return;
+          act(openingTap(e.currentTarget, e.clientX, e.clientY));
+        }}
+      />
       <div className={styles.shade} />
-      <header className={styles.intro}>
+      <header className={styles.intro} data-hidden={!yard} inert={!yard}>
         <p>Stop D &nbsp;·&nbsp; Midnight Dispatch</p>
         <h1 className="rail-title" id="dispatch-title">
           ’Twas the Night
@@ -119,9 +167,11 @@ export function SignalYardScene() {
         <button
           className={styles.read}
           type="button"
+          tabIndex={yard ? 0 : -1}
           onClick={showLedger}
           aria-haspopup="dialog"
           aria-label="Open Dispatch Ledger: Factory Automation ledger, 9 Dec 2026"
+          {...focus("ledger")}
         >
           <svg
             width="23"
@@ -139,81 +189,51 @@ export function SignalYardScene() {
           </span>
         </button>
       </header>
-
       <div className={styles.action}>
-        {stage === "unavailable" ? (
+        {failed ? (
           <p>3D is unavailable. Open the ledger for the verified Omarchy report and source links.</p>
-        ) : (
+        ) : yard ? (
           <button
             type="button"
-            className="rail-action"
-            disabled={stage !== "ready"}
-            onClick={() => world.current?.dispatchExpress()}
+            className="rail-secondary"
+            onClick={() => act("train")}
+            {...focus("train")}
           >
-            {stage === "loading"
-              ? "Lighting the platform…"
-              : `Dispatch Express${count ? ` (${count})` : ""}`}
+            {queued ? "Ride queued…" : ride === "away" ? "Rejoin train" : "Ride the train"}
           </button>
+        ) : ride === "returning" ? (
+          <span role="status">Returning to the yard…</span>
+        ) : (
+          <>
+            {ride === "dispatched" && <span role="status">Signal clear. Express dispatched.</span>}
+            <button
+              type="button"
+              className="rail-secondary"
+              onClick={() => world.current?.togglePause()}
+            >
+              {ride === "paused" ? "Resume" : ride === "dispatched" ? "Play ride" : "Pause"}
+            </button>
+            <button
+              type="button"
+              className="rail-secondary"
+              onClick={() => world.current?.returnToYard()}
+            >
+              Return to yard
+            </button>
+          </>
         )}
       </div>
-
-      {stage === "ready" && (
-        <details
-          ref={controls}
-          className={styles.controls}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") closeControls();
-          }}
-        >
-          <summary className="rail-secondary">Yard controls</summary>
-          <div className={styles.menu}>
-            <p>Drag to orbit or choose a view.</p>
-            <div role="group" aria-label="Camera views">
-              {(Object.keys(views) as CameraPreset[]).map((key) => (
-                <button type="button" key={key} aria-pressed={view === key} onClick={() => choose(key)}>
-                  {views[key]}
-                </button>
-              ))}
-            </div>
-            <p>Pull the lever to dispatch the express.</p>
-            <div role="group" aria-label="Interactive yard actions">
-              <button
-                type="button"
-                onClick={() => world.current?.setSignalAspect(aspect === "clear" ? "caution" : "clear")}
-              >
-                Signal: {aspect === "clear" ? "Clear" : "Caution"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  world.current?.triggerSnowFlurry();
-                  announce("Snow flurries over the platform.");
-                  closeControls();
-                }}
-              >
-                Snow Flurry
-              </button>
-              <button type="button" onClick={() => setPaused((previous) => !previous)}>
-                {paused ? "Resume motion" : "Pause motion"}
-              </button>
-            </div>
-            <p>Thank-you ornaments</p>
-            <div role="group" aria-label="Thank-you ornaments">
-              {(Object.keys(ORNAMENT_GIFT_TAGS) as OrnamentBrand[]).map((brand) => (
-                <button
-                  type="button"
-                  key={brand}
-                  onClick={() => {
-                    choose("gantry");
-                    world.current?.chime(brand);
-                  }}
-                >
-                  {ORNAMENT_GIFT_TAGS[brand].title}
-                </button>
-              ))}
-            </div>
-          </div>
-        </details>
+      {yard && !failed && (
+        <div className={styles.keys}>
+          <button type="button" onClick={() => act("signal")} {...focus("signal")}>
+            Signal: {clear ? "Clear" : "Caution"}
+          </button>
+          {(Object.keys(ORNAMENT_GIFT_TAGS) as OrnamentBrand[]).map((brand) => (
+            <button key={brand} type="button" onClick={() => act(brand)} {...focus(brand)}>
+              {ORNAMENT_GIFT_TAGS[brand].title} ornament
+            </button>
+          ))}
+        </div>
       )}
       <div className={styles.status} role="status">
         {message}
@@ -222,9 +242,9 @@ export function SignalYardScene() {
         ref={dialog}
         className={styles.ledger}
         aria-labelledby="ledger-title"
-        onClose={() => setReading(false)}
-        onClick={(event) => {
-          if (event.target === dialog.current) dialog.current.close();
+        onClose={() => world.current?.suspend(document.hidden)}
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current.close();
         }}
       >
         <DispatchLedger onClose={() => dialog.current?.close()} />

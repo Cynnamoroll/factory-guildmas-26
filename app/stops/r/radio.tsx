@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ScenePreview from "../../components/ScenePreview";
 import { ORNAMENT_GIFT_TAGS, type BrandOrnamentKind } from "../../components/three-ornaments";
 import CarriageWindow from "./carriage-window";
 import Oscilloscope from "./oscilloscope";
@@ -10,8 +11,7 @@ import { CHANNELS, DEFAULT_CHANNEL_INDEX, OFFICIAL_REPLAY_URL, OFFICIAL_STOP_R_U
 import styles from "./radio.module.css";
 
 const CAMERAS = {
-  lounge: "Observation Lounge",
-  radio: "Vacuum-Tube Radio",
+  radio: "Radio close-up",
   ornaments: "Window & Ornaments",
 };
 
@@ -21,6 +21,7 @@ export default function Radio() {
   const [reduced, setReduced] = useState(false);
   const [preset, setPreset] = useState<CameraPresetId>("lounge");
   const [fallback, setFallback] = useState(false);
+  const [ready, setReady] = useState(false);
   const [wish, setWish] = useState(0);
   const [tag, setTag] = useState<BrandOrnamentKind | null>(null);
   const [panel, setPanel] = useState<"tuner" | "car" | null>(null);
@@ -79,6 +80,12 @@ export default function Radio() {
     synth.current?.tuneTo(CHANNELS[next]);
   }
 
+  function inspectCabinet() {
+    setPanel(null);
+    setTag(null);
+    setPreset((view) => (view === "radio" ? "lounge" : "radio"));
+  }
+
   function audio() {
     synth.current ??= new RadioSynth();
     setAudioOn(synth.current.setEnabled(!audioOn, channel));
@@ -103,7 +110,8 @@ export default function Radio() {
 
   const lounge = preset === "lounge" || fallback;
   return (
-    <div className={styles.viewport} data-fallback={fallback}>
+    <section className={styles.viewport} data-fallback={fallback} data-scene-ready={ready && !fallback}>
+      <ScenePreview scene="r" ready={ready} failed={fallback} />
       {!fallback ? (
         <RadioCarScene
           index={index}
@@ -113,8 +121,10 @@ export default function Radio() {
           wish={wish}
           ornament={tag}
           onSelect={tune}
+          onCabinet={inspectCabinet}
           onTag={showTag}
           onWish={shootingStar}
+          onReady={() => setReady(true)}
           onFallback={() => setFallback(true)}
         />
       ) : (
@@ -190,6 +200,12 @@ export default function Radio() {
             aria-expanded={panel === "tuner"}
             aria-controls="radio-stations"
             id="radio-tuner"
+            title="Tune the radio"
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              tune((index + (event.key === "ArrowRight" ? 1 : -1) + CHANNELS.length) % CHANNELS.length);
+            }}
             onClick={() => {
               setTag(null);
               setPanel(panel === "tuner" ? null : "tuner");
@@ -199,26 +215,11 @@ export default function Radio() {
               {channel.freqLabel} MHz · {audioOn ? "On air" : "Audio off"}
             </span>
             <span aria-live="polite">
-              {channel.carolTitle} <span aria-hidden="true">⌃</span>
+              <span key={index} className={styles.song}>
+                {channel.carolTitle}
+              </span>{" "}
+              <span aria-hidden="true">⌃</span>
             </span>
-          </button>
-          <button
-            className={styles.step}
-            type="button"
-            disabled={index === 0}
-            onClick={() => tune(index - 1)}
-            aria-label="Previous frequency"
-          >
-            ‹
-          </button>
-          <button
-            className={styles.step}
-            type="button"
-            disabled={index === last}
-            onClick={() => tune(index + 1)}
-            aria-label="Next frequency"
-          >
-            ›
           </button>
         </div>
         {panel === "tuner" && (
@@ -283,20 +284,21 @@ export default function Radio() {
           >
             {!fallback && (
               <>
-                <h2>Carriage views</h2>
-                {(Object.keys(CAMERAS) as CameraPresetId[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={preset === key}
-                    onClick={() => {
-                      setPreset(key);
-                      closeViews();
-                    }}
-                  >
-                    {CAMERAS[key]}
-                  </button>
-                ))}
+                <h2>Explore the car</h2>
+                {(Object.keys(CAMERAS) as (keyof typeof CAMERAS)[])
+                  .filter((key) => key !== preset)
+                  .map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setPreset(key);
+                        closeViews();
+                      }}
+                    >
+                      {CAMERAS[key]}
+                    </button>
+                  ))}
                 <button type="button" onClick={shootingStar}>
                   Shooting Star
                 </button>
@@ -311,6 +313,6 @@ export default function Radio() {
           </section>
         )}
       </footer>
-    </div>
+    </section>
   );
 }

@@ -104,6 +104,20 @@ textarea {
   transform: translateY(0);
 }
 
+.scene-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.scene-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .site-header {
   position: fixed;
   inset: calc(var(--rail-clearance) - 58px) 0 auto;

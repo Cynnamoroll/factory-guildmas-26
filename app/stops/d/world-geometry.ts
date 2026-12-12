@@ -140,14 +140,17 @@ export function batch(root: THREE.Group) {
   });
 }
 
-export function palette(loader: THREE.TextureLoader) {
-  function texture(name: string) {
-    const map = loader.load(`/dispatch/${name}.webp`);
+export type YardImages = Record<"study" | "fir" | "snowfir", HTMLImageElement>;
+
+export function palette(images: YardImages) {
+  function texture(name: keyof YardImages) {
+    const map = new THREE.Texture(images[name]);
+    map.needsUpdate = true;
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
     return map;
   }
-  const leaves = (name: string) =>
+  const leaves = (name: keyof YardImages) =>
     new THREE.MeshStandardMaterial({
       map: texture(name),
       side: THREE.DoubleSide,

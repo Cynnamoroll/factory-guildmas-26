@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createBrandOrnament3D } from "../../components/three-ornaments";
 import type { OrnamentBrand } from "../../components/BrandOrnaments";
 import { railway } from "./express";
+import { lap, rail, rideSeconds, travel } from "./circuit";
 import { lantern, lever, semaphore, signalBox } from "./station";
 import {
   at,
@@ -21,26 +22,30 @@ import {
   sprig,
   type Palette,
   type XYZ,
+  type YardImages,
 } from "./world-geometry";
 
-export type CameraPreset = "overview" | "tower" | "gantry" | "viaduct";
-export type SignalAspect = "clear" | "caution";
+export type Ride = "yard" | "riding" | "paused" | "returning" | "away" | "dispatched";
+export type YardAction = "train" | "lever" | "ledger" | "signal" | OrnamentBrand;
+type OpeningFrame = { aspect: number; short: boolean };
 
 interface SignalYardCallbacks {
   onOrnamentClick: (brand: OrnamentBrand) => void;
-  onSemaphoreToggle: (nextAspect: SignalAspect) => void;
-  onDispatch: () => void;
+  onSignal: (clear: boolean) => void;
+  onRide: (ride: Ride) => void;
+  onReady: () => void;
   onLedger: () => void;
   onFailure: () => void;
 }
 
 export interface SignalYardHandle {
-  setCameraPreset: (preset: CameraPreset) => void;
-  setSignalAspect: (aspect: SignalAspect) => void;
-  dispatchExpress: () => void;
-  triggerSnowFlurry: () => void;
-  chime: (brand: OrnamentBrand) => void;
-  setPaused: (paused: boolean) => void;
+  activate: (action: YardAction) => void;
+  highlight: (action: YardAction | null) => void;
+  pick: (x: number, y: number, preview?: OpeningFrame) => void;
+  togglePause: () => void;
+  returnToYard: () => void;
+  suspend: (hidden: boolean) => void;
+  setReduced: (reduce: boolean) => void;
   dispose: () => void;
 }
 
@@ -72,15 +77,6 @@ function platform(root: THREE.Group, m: Palette) {
     sphere(balustrade, m.brass, 0.12, [x, 0.914, 7.2]);
     for (const y of [0.31, 0.742]) box(balustrade, m.oak, [1.3, 0.099, 0.12], [x + 0.65, y, 7.2], 0.012);
   }
-  const grove = group(root);
-  for (let i = 0; i < 17; i++) {
-    const x = i * 1.85 - 15;
-    fir(grove, m, x, -4, -8 - hash2(i, 3) * 5, 5 + hash2(i, 5) * 6);
-  }
-  for (let i = 0; i < 4; i++)
-    fir(grove, m, -8.13 - hash2(i, 3) * 4, -2, -7.5 + i * 1.37, 4.02 + hash2(i, 7) * 3);
-  for (let i = 0; i < 6; i++)
-    fir(grove, m, 6.32 + hash2(i, 7) * 4, -0.16, -4.85 + i * 1.5, 4.72 + hash2(i, 11) * 4);
   for (let i = 0; i < 30; i++) {
     sphere(ground, m.snow, 0.27 + hash2(2, i) * 0.51, [
       i * 0.36 - 4,
@@ -116,7 +112,6 @@ function platform(root: THREE.Group, m: Palette) {
   }
   batch(balustrade);
   batch(fence);
-  batch(grove);
   batch(ground);
   return { fence, balustrade };
 }
@@ -216,7 +211,7 @@ function plume(source: THREE.Group, m: Palette, height: number, drift: number) {
     particles.forEach((puff, i) => {
       const t = (i / particles.length + time * 0.256) % 1;
       puff.scale.setScalar(0.58 + t * 3.8);
-      puff.material.opacity = (1 - t) * 0.53;
+      puff.material.opacity = (1 - t) * 0.35;
       puff.position.set(
         (drift + speed) * t * t + 0.14 * Math.sin(i * 2.9 + time),
         height + 2.81 * t,
@@ -226,28 +221,9 @@ function plume(source: THREE.Group, m: Palette, height: number, drift: number) {
   };
 }
 
-type Frame = [XYZ, XYZ];
-const views: Record<CameraPreset, Frame> = {
-  overview: [
-    [1.43, 5.58, 16.91],
-    [-0.24, 2.39, 0],
-  ],
-  tower: [
-    [4.35, 3.32, 12.72],
-    [1.43, 3.25, 0.25],
-  ],
-  gantry: [
-    [4.29, 3.34, 9.53],
-    [4.84, 2.65, 3.45],
-  ],
-  viaduct: [
-    [-14.24, 0.25, 3.51],
-    [-3.56, 0.31, 0.39],
-  ],
-};
-
 export function mountSignalYardWorld(
   container: HTMLDivElement,
+  images: YardImages,
   callbacks: SignalYardCallbacks,
 ): SignalYardHandle | null {
   const canvas = document.createElement("canvas");
@@ -259,7 +235,7 @@ export function mountSignalYardWorld(
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x264774, 0.024);
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 70);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 115);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
   controls.minPolarAngle = 0.79;
@@ -267,9 +243,7 @@ export function mountSignalYardWorld(
   controls.minDistance = 3.7;
   controls.maxDistance = 32;
   controls.rotateSpeed = 0.53;
-  const manager = new THREE.LoadingManager();
-  const loader = new THREE.TextureLoader(manager);
-  const m = palette(loader);
+  const m = palette(images);
   const root = group(scene);
   at(scene, new THREE.HemisphereLight(0xbddaff, 0x3460a7, 1.46));
   const moon = at(scene, new THREE.DirectionalLight(0xb9deff, 2.51), -5, 11, -7);
@@ -292,207 +266,346 @@ export function mountSignalYardWorld(
   const steam = plume(train.stack, m, 1.01, 1.45);
 
   let disposed = false,
-    paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let preset: CameraPreset = "overview",
-    aspect: SignalAspect = "clear";
+    hidden = false,
+    ready = false;
+  let reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let ride: Ride = "yard",
+    clear = true;
   let time = 0,
-    flurry = -9,
-    departure = -20,
+    rideTime = 0,
+    miles = 0,
+    berth = 0,
     frame = 0,
-    previous = performance.now();
+    lastTime = 0;
+  let blending = 0,
+    blendSeconds = 0,
+    reconnecting = false;
+  const yardEye = new THREE.Vector3(),
+    yardAim = new THREE.Vector3();
+  const fromEye = new THREE.Vector3(),
+    fromAim = new THREE.Vector3();
   const eye = new THREE.Vector3(),
     aim = new THREE.Vector3();
-  let moving = false,
-    portrait = false;
-  function stage() {
-    portrait = camera.aspect < 0.87;
+  const smooth = THREE.MathUtils.smoothstep;
+  const inYard = () => ride === "yard" || ride === "away" || ride === "dispatched";
+  const animate = () =>
+    ride !== "paused" && (ride === "riding" || ride === "returning" || ride === "away" || !reduced);
+  function stage(aspect = camera.aspect, short = container.clientHeight < 690) {
+    const portrait = aspect <= 0.87;
     house.position.x = portrait ? 1.67 : 2.45;
     house.rotation.y = portrait ? -0.225 : -0.44;
     post.position.x = portrait ? -1.21 : -0.84;
     if (portrait) {
       base.position.set(-1.25, 0.12, 6.69);
       tree.position.set(1.59, 0.11, 6.86);
+      yardAim.set(-0.12, 2.01, 0.45);
+      yardEye.set(-0.5, 8.7, 23.21);
+      yardEye
+        .sub(yardAim)
+        .multiplyScalar(THREE.MathUtils.clamp(0.49 / aspect, short ? 1.11 : 1, 1.27))
+        .add(yardAim);
     } else {
       base.position.set(-1.02, 0.12, 5.31);
       tree.position.set(5.35, 0.02, 1.92);
+      yardEye.set(1.43, 5.58, 16.91);
+      yardAim.set(-0.24, 2.39, 0);
+      yardEye
+        .sub(yardAim)
+        .multiplyScalar(Math.max(1, 1.31 / aspect))
+        .add(yardAim);
     }
     tree.scale.setScalar(portrait ? 0.428 : 1);
     fence.visible = !portrait;
     balustrade.position.z = portrait ? 1.53 : 0;
+    if (ride === "yard" || ride === "dispatched") berth = portrait ? -1.81 : 0.34;
   }
-  function setView(snap: boolean) {
-    const [pos, target] = views[preset];
-    eye.set(...pos);
-    aim.set(...target);
-    if (portrait && preset === "overview") {
-      aim.set(-0.12, 2.01, 0.45);
-      eye.set(-0.5, 8.7, 23.21);
-      const short = container.clientHeight < 690;
-      eye
-        .sub(aim)
-        .multiplyScalar(THREE.MathUtils.clamp(0.49 / camera.aspect, short ? 1.11 : 1, 1.27))
-        .add(aim);
-    } else if (portrait && preset === "gantry") {
-      aim.set(1.58, 1.23, 7.56);
-      eye.set(1.52, 1.59, 11.87);
+
+  function transition(seconds: number, rejoin = false) {
+    fromEye.copy(camera.position);
+    fromAim.copy(controls.target);
+    blendSeconds = seconds;
+    blending = 0;
+    reconnecting = rejoin;
+  }
+  function moveCamera(distance: number, dt: number) {
+    const returning = ride === "returning";
+    const narrow = 1 - smooth(camera.aspect, 0.46, 1.4);
+    const remain = lap - distance;
+    // Follow the track centre past the station roof, then drift out over the platform.
+    const approach = 1 - smooth(remain, 14, 30);
+    const pass = smooth(distance, 38, 69) * (1 - smooth(distance, 94, 121));
+    const lead = 7.4 + 4.2 * narrow - pass * (9 + 2 * narrow);
+    const lateral = 5.8 + 1.7 * narrow + pass * (3.1 + 6.1 * narrow);
+    const path = rail(berth + distance + lead, THREE.MathUtils.lerp(lateral, 0.15, approach));
+    const trailing = -1.38 + 1.11 * narrow + pass * narrow * 0.62;
+    const look = rail(berth + distance + THREE.MathUtils.lerp(trailing, 0.64, approach));
+    eye
+      .set(path.x, 3.45 + 0.83 * narrow + approach * 5.3 + pass * 1.29, path.z)
+      .applyMatrix4(train.track.matrixWorld);
+    aim.set(look.x, 1.3, look.z).applyMatrix4(train.track.matrixWorld);
+    const arrive = smooth(rideTime, rideSeconds - 2.16, rideSeconds);
+    eye.lerp(yardEye, arrive);
+    aim.lerp(yardAim, arrive);
+    blending += dt;
+    const mix = smooth(blending, 0, blendSeconds);
+    if (returning) {
+      camera.position.lerpVectors(fromEye, yardEye, mix);
+      camera.position.y += Math.sin(mix * Math.PI) * 14;
+      controls.target.lerpVectors(fromAim, yardAim, mix);
     } else {
-      if (portrait && preset === "tower") aim.x = 1.67;
-      const scale = Math.max(
-        1,
-        (preset === "overview" ? 1.31 : preset === "gantry" ? 0.83 : 0.92) / camera.aspect,
-      );
-      eye.sub(aim).multiplyScalar(Math.min(2.22, scale)).add(aim);
+      camera.position.lerpVectors(fromEye, eye, mix);
+      if (reconnecting)
+        camera.position.y += Math.sin(mix * Math.PI) * 16 * smooth(blendSeconds, 0, 2.75);
+      const frameTrain = reconnecting ? mix : smooth(blending, 0, blendSeconds - 0.75 * narrow);
+      controls.target.lerpVectors(fromAim, aim, frameTrain);
     }
-    controls.maxDistance = Math.max(32, eye.distanceTo(aim) * 1.16);
-    if (snap || paused) {
-      camera.position.copy(eye);
-      controls.target.copy(aim);
-      controls.update();
-      moving = false;
-    } else moving = true;
+    camera.lookAt(controls.target);
+    if (returning && mix === 1) changeRide(rideTime >= rideSeconds ? "yard" : "away");
   }
 
   const targets: THREE.Mesh[] = [];
   const invisible = new THREE.MeshBasicMaterial({ visible: false });
-  function target(parent: THREE.Object3D, pos: XYZ, size: XYZ, action: () => void) {
+  // Block rays to passing coaches without raycasting every timber, pane and icicle.
+  const gable = box(house, invisible, [3.3, 3.3, 3.2], [0, 3.97, 0]);
+  gable.rotation.z = Math.PI / 4;
+  targets.push(gable, box(house, invisible, [4.25, 4, 3.27], [0, 2, 0]));
+  function target(parent: THREE.Object3D, action: YardAction, pos: XYZ, size: XYZ) {
     const hit = box(parent, invisible, size, pos);
     hit.userData.action = action;
     targets.push(hit);
   }
-  function signal(next: SignalAspect) {
-    aspect = next;
-    callbacks.onSemaphoreToggle(aspect);
-    drawOnce();
+  target(arm, "lever", [0, 1.01, 0], [0.56, 2.14, 0.65]);
+  target(base, "lever", [0, 0.563, 0], [1.91, 1.13, 1]);
+  target(board, "ledger", [0, 0, 0], [2.37, 1.35, 0.35]);
+  target(post, "signal", [0, 3, 0.07], [0.84, 5.4, 0.65]);
+  target(blade, "signal", [-0.85, 0, 0], [2.02, 0.62, 0.42]);
+  for (const b of branches) target(b.bauble, b.brand, [0, 0, 0], [1.38, 1.35, 1]);
+  train.cars.forEach((car, i) => target(car, "train", [i ? 0 : -0.21, 1, 0], [i ? 4 : 4.7, 2.19, 1.89]));
+  const gleam = halo(root, m.haze, 0xffd071, 1.5, [0, 0, 0], 0);
+  let highlighted: YardAction | null = null;
+  function highlight(action: YardAction | null) {
+    if (highlighted === action) return;
+    highlighted = action;
+    if (!animate()) render(0);
   }
-  function dispatch() {
-    departure = paused ? time - 1.32 : time;
-    if (aspect === "caution") signal("clear");
-    callbacks.onDispatch();
-    drawOnce();
-  }
-  function chime(brand: OrnamentBrand) {
-    const bell = branches.find((b) => b.brand === brand)!;
-    bell.start = time;
-    callbacks.onOrnamentClick(brand);
-    drawOnce();
-  }
-  target(arm, [0, 1.01, 0], [0.56, 2.14, 0.65], dispatch);
-  target(base, [0, 0.563, 0], [1.91, 1.13, 1], dispatch);
-  target(board, [0, 0, 0], [2.37, 1.35, 0.35], callbacks.onLedger);
-  const toggle = () => signal(aspect === "clear" ? "caution" : "clear");
-  target(post, [0, 3, 0.07], [0.84, 5.4, 0.65], toggle);
-  target(blade, [-0.85, 0, 0], [2.02, 0.62, 0.42], toggle);
-  for (const b of branches) target(b.bauble, [0, 0, 0], [1.38, 1.35, 1], () => chime(b.brand));
   const pointer = new THREE.Vector2();
   const ray = new THREE.Raycaster();
-  function pick(e: PointerEvent) {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      1 - ((e.clientY - rect.top) / rect.height) * 2,
-    );
-    ray.setFromCamera(pointer, camera);
-    return ray.intersectObjects(targets, false)[0]?.object;
+  function hitTest(x: number, y: number, view = camera): YardAction | null {
+    if (!inYard()) return null;
+    pointer.set(x * 2 - 1, 1 - y * 2);
+    ray.setFromCamera(pointer, view);
+    return ray.intersectObjects(targets, false)[0]?.object.userData.action ?? null;
   }
+  function changeRide(next: Ride) {
+    ride = next;
+    controls.enabled = inYard();
+    highlighted = null;
+    canvas.style.cursor = inYard() ? "grab" : "default";
+    callbacks.onRide(next);
+  }
+  function activate(action: YardAction) {
+    if (disposed || !inYard()) return;
+    if (action === "train" || action === "lever") {
+      if (!clear) callbacks.onSignal(true);
+      clear = true;
+      if (ride === "away") {
+        transition(Math.min(2.75, rideSeconds - rideTime), true);
+        changeRide("riding");
+      } else if (ride === "yard") {
+        rideTime = 0;
+        transition(2.7);
+        changeRide(reduced ? "dispatched" : "riding");
+      }
+    } else if (action === "ledger") callbacks.onLedger();
+    else if (action === "signal") {
+      clear = !clear;
+      callbacks.onSignal(clear);
+    } else {
+      const ornament = branches.find((b) => b.brand === action)!;
+      ornament.start = time;
+      callbacks.onOrnamentClick(action);
+    }
+    redraw();
+  }
+  function openingHit(x: number, y: number, preview: OpeningFrame) {
+    // A resize during loading can also switch which side of the platform the props occupy.
+    const switched = (preview.aspect <= 0.87) !== (camera.aspect <= 0.87);
+    const syncTargets = () => {
+      if (!switched) return;
+      train.move(berth, miles);
+      for (const target of targets) target.updateWorldMatrix(true, false);
+    };
+    stage(preview.aspect, preview.short);
+    syncTargets();
+    const view = new THREE.PerspectiveCamera(camera.fov, preview.aspect, camera.near, camera.far);
+    view.position.copy(yardEye);
+    view.lookAt(yardAim);
+    view.updateMatrixWorld();
+    const action = hitTest(x, y, view);
+    stage();
+    syncTargets();
+    return action;
+  }
+  function pick(x: number, y: number, preview?: OpeningFrame) {
+    const action = preview && ride === "yard" ? openingHit(x, y, preview) : hitTest(x, y);
+    if (action) activate(action);
+  }
+  function togglePause() {
+    if (ride === "paused") changeRide("riding");
+    else if (ride === "riding") changeRide("paused");
+    else if (ride === "dispatched") {
+      transition(2.7);
+      changeRide("riding");
+    }
+    redraw();
+  }
+  function returnToYard() {
+    if (ride === "dispatched") {
+      changeRide("yard");
+    } else if (ride === "paused" || ride === "riding") {
+      transition(2.36);
+      changeRide("returning");
+    }
+    redraw();
+  }
+
   let start: THREE.Vector2 | null = null;
   function down(e: PointerEvent) {
-    start = e.isPrimary ? new THREE.Vector2(e.clientX, e.clientY) : null;
-    moving = false;
+    start = e.isPrimary && e.button === 0 ? new THREE.Vector2(e.clientX, e.clientY) : null;
   }
   function up(e: PointerEvent) {
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) pick(e)?.userData.action();
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) {
+      const rect = canvas.getBoundingClientRect();
+      pick((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    }
     start = null;
   }
   function hover(e: PointerEvent) {
-    canvas.style.cursor = e.buttons ? "grabbing" : pick(e) ? "pointer" : "grab";
+    if (!inYard()) return;
+    const rect = canvas.getBoundingClientRect();
+    const action = e.buttons
+      ? null
+      : hitTest((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    canvas.style.cursor = e.buttons ? "grabbing" : action ? "pointer" : "grab";
+    highlight(action);
   }
-  function draw(dt: number) {
-    if (moving) {
-      const k = paused ? 1 : 1 - Math.exp(-dt * 5.9);
-      camera.position.lerp(eye, k);
-      controls.target.lerp(aim, k);
-      if (camera.position.distanceTo(eye) < 0.018) moving = false;
-      controls.update();
+  function leave() {
+    highlight(null);
+  }
+  function render(dt: number) {
+    const running = ride === "riding" || ride === "away" || ride === "returning";
+    if (running) rideTime = Math.min(rideSeconds, rideTime + dt);
+    const distance = travel(rideTime);
+    train.move(berth + distance, miles + distance);
+    if (!inYard()) moveCamera(distance, dt);
+    if (running && rideTime === rideSeconds && ride !== "returning") {
+      miles += lap;
+      rideTime = 0;
+      changeRide("yard");
     }
-    const clear = aspect === "clear";
-    const duration = time - departure;
-    const pull = duration < 2.38;
-    const blend = dt === 0 ? 1 : 1 - Math.exp(-dt * 8);
+    const pull = ride !== "yard" && rideTime < 2.38;
+    const blend = !ready || (!animate() && ride !== "paused") ? 1 : 1 - Math.exp(-dt * 8);
     blade.rotation.z += ((clear ? -0.586 : 0) - blade.rotation.z) * blend;
     arm.rotation.z += ((pull ? -0.637 : 0.603) - arm.rotation.z) * blend;
     lens.color.setHex(clear ? 0x24f69e : 0xffb820);
     shine.material.color.copy(lens.color);
-    const travel = THREE.MathUtils.smoothstep(duration, 0, 11);
-    // Wrap only after the last carriage clears the far end of the bridge.
-    const rest = portrait ? 1.81 : -0.34;
-    const x = travel >= 1 ? rest : travel < 0.59 ? rest - 56 * travel : 56 * (1 - travel) + rest;
-    train.move(x);
     chimneySmoke(time);
-    steam(time, travel > 0 && travel < 1 ? 3 : 0);
-    flakes(time, 1 - THREE.MathUtils.smoothstep(time - flurry, 1.45, 5.28));
+    steam(time, 3 * smooth(rideTime, 0, 3) * (1 - smooth(rideTime, rideSeconds - 3, rideSeconds)));
+    flakes(time, smooth(rideTime, 0, 1.1) * (1 - smooth(rideTime, 1.45, 5.28)));
     for (const [i, b] of branches.entries()) {
       const age = time - b.start;
       b.pivot.rotation.z =
         0.039 * Math.sin(time * 1.37 + i) + 0.394 * Math.exp(-age * 1.29) * Math.sin(age * 9.3);
       b.sparkle.material.opacity = Math.max(0, 1 - age * 0.62) * (0.72 + 0.28 * Math.cos(age * 17));
     }
+    const hot = highlighted && targets.find((h) => h.userData.action === highlighted);
+    gleam.visible = !!hot;
+    if (hot) {
+      hot.getWorldPosition(gleam.position);
+      gleam.position.lerp(camera.position, 0.12);
+      gleam.scale.setScalar(highlighted === "train" ? 4 : highlighted === "ledger" ? 2.7 : 1.63);
+      gleam.material.opacity = 0.55;
+    }
     renderer.render(scene, camera);
   }
-  function tick(now: number) {
-    if (disposed) return;
-    const dt = Math.min(0.08, (now - previous) * 0.001);
-    previous = now;
-    time += dt;
-    draw(dt);
-    frame = requestAnimationFrame(tick);
+  function schedule() {
+    if (ready && !disposed && !hidden && animate() && !frame) {
+      frame = requestAnimationFrame(tick);
+    }
   }
-  function drawOnce() {
-    if (paused && !disposed) draw(0);
+  function tick(now: number) {
+    frame = 0;
+    if (disposed || hidden || !animate()) return;
+    const dt = lastTime ? Math.min(0.1, (now - lastTime) * 0.001) : 0;
+    lastTime = now;
+    time += dt;
+    render(dt);
+    schedule();
+  }
+  function redraw() {
+    if (!ready || disposed) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    lastTime = 0;
+    if (!hidden) render(0);
+    schedule();
+  }
+  function orbit() {
+    if (ready && inYard() && !animate()) renderer.render(scene, camera);
   }
   function resize() {
     const w = container.clientWidth,
       h = container.clientHeight;
-    if (!w || !h) return;
+    if (disposed || !w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     stage();
-    setView(true);
-    draw(0);
+    if (inYard()) {
+      camera.position.copy(yardEye);
+      controls.target.copy(yardAim);
+      controls.update();
+    }
+    train.track.updateWorldMatrix(true, false);
+    render(0);
+    if (!ready) {
+      ready = true;
+      callbacks.onReady();
+    }
+    schedule();
   }
-  const observer = new ResizeObserver(resize);
+  const observer = new ResizeObserver(() => {
+    try {
+      resize();
+    } catch {
+      callbacks.onFailure();
+    }
+  });
   container.appendChild(canvas);
-  resize();
   observer.observe(container);
-  controls.addEventListener("change", drawOnce);
-  manager.onLoad = drawOnce;
+  controls.addEventListener("change", orbit);
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointermove", hover);
+  canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("webglcontextlost", callbacks.onFailure);
-  function setPaused(value: boolean) {
-    cancelAnimationFrame(frame);
-    paused = value;
-    if (!paused) {
-      previous = performance.now();
-      frame = requestAnimationFrame(tick);
-    }
-  }
-  if (!paused) frame = requestAnimationFrame(tick);
   return {
-    setCameraPreset(next) {
-      preset = next;
-      setView(false);
-      drawOnce();
+    activate,
+    highlight,
+    pick,
+    togglePause,
+    returnToYard,
+    suspend(value) {
+      if (hidden === value) return;
+      hidden = value;
+      redraw();
     },
-    setSignalAspect: signal,
-    dispatchExpress: dispatch,
-    triggerSnowFlurry() {
-      flurry = time;
-      drawOnce();
+    setReduced(value) {
+      if (reduced === value) return;
+      reduced = value;
+      if (reduced && ride === "riding") changeRide("paused");
+      redraw();
     },
-    chime,
-    setPaused,
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);
@@ -501,13 +614,15 @@ export function mountSignalYardWorld(
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointermove", hover);
       canvas.removeEventListener("webglcontextlost", callbacks.onFailure);
-      controls.removeEventListener("change", drawOnce);
+      canvas.removeEventListener("pointerleave", leave);
+      controls.removeEventListener("change", orbit);
       controls.dispose();
       const textures = new Set<THREE.Texture>(),
         materials = new Set<THREE.Material>();
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite || obj instanceof THREE.Points) {
           if (!(obj instanceof THREE.Sprite)) obj.geometry.dispose();
+          if (obj instanceof THREE.InstancedMesh) obj.dispose();
           if (Array.isArray(obj.material)) obj.material.forEach((material) => materials.add(material));
           else materials.add(obj.material);
         }

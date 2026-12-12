@@ -5,9 +5,11 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
+  ORNAMENT_GIFT_TAGS,
   createBrandOrnament3D,
   createFactoryTreeTopper3D,
 } from "./three-ornaments";
+import styles from "../home.module.css";
 import type { OrnamentBrand } from "./BrandOrnaments";
 
 export type HeroCameraPreset = "viaduct" | "ornaments" | "locomotive";
@@ -17,6 +19,7 @@ export interface HeroTrainSceneProps {
   presetTick?: number;
   burstSignal?: number;
   onOrnamentClick?: (brand: OrnamentBrand) => void;
+  onReady?: () => void;
   onUnavailable?: () => void;
   onTrainClick?: () => void;
 }
@@ -2415,11 +2418,16 @@ export function HeroTrainScene({
   burstSignal = 0,
   onOrnamentClick,
   onTrainClick,
+  onReady,
   onUnavailable,
 }: HeroTrainSceneProps = {}) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
 
+  const engineButton = useRef<HTMLButtonElement>(null);
+  const tagButtons = useRef(new Map<OrnamentBrand, HTMLButtonElement>());
+  const activateTag = useRef<(brand: OrnamentBrand) => void>(() => {});
+  const switchCamera = useRef<((galleryChange: boolean) => void) | null>(null);
   const burstPowerRef = useRef(0);
   const presetRef = useRef<HeroCameraPreset>(cameraPreset);
   const transitionActiveRef = useRef(false);
@@ -2430,16 +2438,17 @@ export function HeroTrainScene({
   onTrainClickRef.current = onTrainClick;
 
   useEffect(() => {
+    const wasGallery = presetRef.current === "ornaments";
     presetRef.current = cameraPreset;
     transitionActiveRef.current = true;
-    redrawRef.current?.();
+    switchCamera.current?.(wasGallery !== (cameraPreset === "ornaments"));
   }, [cameraPreset, presetTick]);
 
   useEffect(() => {
     if (burstSignal > 0) {
       burstPowerRef.current = 1.0;
-      if (redrawRef.current) {
-        redrawRef.current();
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        redrawRef.current?.();
         const timer = window.setTimeout(() => {
           burstPowerRef.current = 0;
           redrawRef.current?.();
@@ -2474,6 +2483,14 @@ export function HeroTrainScene({
       onUnavailable?.();
       return;
     }
+
+    const background = new Image();
+    background.src = "/home/silvertop.webp";
+    const decoded = background.decode();
+    let disposed = false;
+    const unavailable = () => {
+      if (!disposed) onUnavailable?.();
+    };
 
     const width = container.clientWidth || window.innerWidth || 1440;
     const height = container.clientHeight || window.innerHeight || 900;
@@ -2862,85 +2879,85 @@ export function HeroTrainScene({
     // === RAYCAST INTERACTION (Click/Hover 3D Ornaments or Train) ===
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let downX = 0;
-    let downY = 0;
+    let down: PointerEvent | null = null;
 
-    const getHitObject = (clientX: number, clientY: number) => {
+    const targets = [...archOrnaments.map((o) => o.ornament), treeTopper, trainGroup];
+    const getHitObject = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      if (!rect.width || !rect.height) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const targets: THREE.Object3D[] = [
-        ...archOrnaments.map((o) => o.ornament),
-        treeTopper,
-        trainGroup,
-      ];
-      const hits = raycaster.intersectObjects(targets, true);
-      return hits[0] ?? null;
+      return raycaster.intersectObjects(targets, true)[0]?.object.userData;
     };
 
+    activateTag.current = (brand) => {
+      const ctrl = archOrnaments.find((o) => o.brand === brand);
+      if (ctrl && !prefersReduced) {
+        ctrl.swingAmp = .52;
+        ctrl.swingAge = 0;
+        ctrl.spinBoost = Math.PI * 2.2;
+        ctrl.ornament.getWorldPosition(ctrl.worldCenter);
+        spawnSparkleBurst(ctrl.worldCenter);
+      }
+      onOrnamentClickRef.current?.(brand);
+    };
     const handlePointerDown = (e: PointerEvent) => {
-      downX = e.clientX;
-      downY = e.clientY;
+      down = e.isPrimary && e.button === 0 ? e : null;
     };
-
+    const clearHover = () => {
+      engineButton.current?.removeAttribute("data-hover");
+      for (const button of tagButtons.current.values()) button.removeAttribute("data-hover");
+      renderer.domElement.style.cursor = "grab";
+    };
     const handlePointerMove = (e: PointerEvent) => {
-      if (e.buttons && Math.hypot(e.clientX - downX, e.clientY - downY) > 3) {
-        stopAutoPreset();
-        return;
-      }
-      const hit = getHitObject(e.clientX, e.clientY);
-      const isInteractive = Boolean(
-        hit && (hit.object.userData.ornamentBrand || hit.object.userData.isTrain)
-      );
-      renderer.domElement.style.cursor = isInteractive ? "pointer" : "grab";
-    };
-
-    const handlePointerUp = (e: PointerEvent) => {
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved > 8) return; // User was orbiting, not clicking
-
-      const hit = getHitObject(e.clientX, e.clientY);
-      if (!hit) return;
-
-      const brand = hit.object.userData.ornamentBrand as OrnamentBrand | undefined;
-      if (brand) {
-        const ctrl = archOrnaments.find((o) => o.brand === brand);
-        if (ctrl && !prefersReduced) {
-          ctrl.swingAmp = 0.52;
-          ctrl.swingAge = 0;
-          ctrl.spinBoost = Math.PI * 2.2;
-          ctrl.ornament.getWorldPosition(ctrl.worldCenter);
-          spawnSparkleBurst(ctrl.worldCenter);
-        } else if (!prefersReduced) {
-          const wp = new THREE.Vector3();
-          treeTopper.getWorldPosition(wp);
-          spawnSparkleBurst(wp);
+      if (e.buttons) {
+        if (!down || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 7) {
+          down = null;
+          clearHover();
+          stopAutoPreset();
         }
-        onOrnamentClickRef.current?.(brand);
         return;
       }
-
-      if (hit.object.userData.isTrain) {
-        burstPowerRef.current = 1.0;
-        onTrainClickRef.current?.();
+      if (e.pointerType !== "mouse") return;
+      clearHover();
+      const hit = getHitObject(e);
+      if (hit?.ornamentBrand || hit?.isTrain) {
+        const button = hit.ornamentBrand ? tagButtons.current.get(hit.ornamentBrand) : engineButton.current;
+        button?.setAttribute("data-hover", "");
+        renderer.domElement.style.cursor = "pointer";
       }
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      const press = down;
+      down = null;
+      if (!press || press.pointerId !== e.pointerId ||
+          Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 7) return;
+      const hit = getHitObject(e);
+      if (hit?.ornamentBrand) activateTag.current(hit.ornamentBrand);
+      else if (hit?.isTrain) onTrainClickRef.current?.();
+    };
+    const cancelPointer = () => {
+      down = null;
+      clearHover();
     };
 
     renderer.domElement.addEventListener("pointerdown", handlePointerDown);
     renderer.domElement.addEventListener("pointermove", handlePointerMove);
     renderer.domElement.addEventListener("pointerup", handlePointerUp);
+    renderer.domElement.addEventListener("pointerleave", clearHover);
+    renderer.domElement.addEventListener("pointercancel", cancelPointer);
 
     const handleResize = () => {
-      const w = container.clientWidth || window.innerWidth || 1440;
-      const h = container.clientHeight || window.innerHeight || 900;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (!w || !h || (renderer.domElement.clientWidth === w && renderer.domElement.clientHeight === h)) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       redrawRef.current?.();
     };
-    window.addEventListener("resize", handleResize);
+
 
     // === CAMERA PRESET TARGETS ===
     const desiredCamPos = new THREE.Vector3();
@@ -2954,6 +2971,18 @@ export function HeroTrainScene({
     // A frame timestamp may precede scene setup when both share a browser tick.
     let lastTime: number | undefined;
     let elapsedTotal = 1.5;
+
+    const marker = new THREE.Vector3();
+    const project = (el: HTMLButtonElement | undefined | null) => {
+      if (!el) return;
+      marker.project(camera);
+      const visible = Math.abs(marker.x) <= 1 && Math.abs(marker.y) <= 1 && marker.z < 1;
+      el.hidden = !visible;
+      if (visible) {
+        el.style.left = `${(marker.x + 1) * 50}%`;
+        el.style.top = `${(1 - marker.y) * 50}%`;
+      }
+    };
 
     const updateFrame = (elapsed: number, delta: number) => {
       // Smoothly decay interactive whistle & flurry burst
@@ -3114,29 +3143,95 @@ export function HeroTrainScene({
       controls.update();
     };
 
+    let revealed = false;
+    let crossfade: Animation | undefined;
+    let still: HTMLCanvasElement | undefined;
+    const clearStill = () => {
+      crossfade?.cancel();
+      still?.remove();
+      crossfade = undefined;
+      still = undefined;
+    };
+    const renderOrbit = () => {
+      renderer.render(scene, camera);
+      marker.set(0, 1.75, 0).applyMatrix4(loco.matrixWorld);
+      project(engineButton.current);
+      // Keep the keyboard/touch target at rest while the ornament swings.
+      for (const { brand, pivot, ornament } of archOrnaments) {
+        const button = tagButtons.current.get(brand);
+        if (!button || !pivot.parent) continue;
+        marker.copy(pivot.position).add(ornament.position).applyMatrix4(pivot.parent.matrixWorld);
+        project(button);
+      }
+    };
     const renderPreset = () => {
       updateFrame(elapsedTotal, 0);
-      renderer.render(scene, camera);
+      renderOrbit();
     };
-    const renderOrbit = () => renderer.render(scene, camera);
-    renderPreset();
-    container.appendChild(renderer.domElement);
-    if (prefersReduced) {
-      redrawRef.current = renderPreset;
-      controls.addEventListener("change", renderOrbit);
-    } else {
-      const animate = (now: number) => {
-        rafId = window.requestAnimationFrame(animate);
-        const delta = Math.min((now - (lastTime ?? now)) / 1000, 0.05);
-        lastTime = now;
-        elapsedTotal += delta;
-        updateFrame(elapsedTotal, delta);
+    switchCamera.current = (galleryChange) => {
+      clearHover();
+      if (!revealed) return;
+      clearStill();
+      if (galleryChange && !prefersReduced) {
+        // A straight fly-through between the track and gallery intersects the timber posts
+        // and tunnel walls. Dissolve between two rendered poses without resetting scene time.
+        const frame = renderer.domElement;
+        still = document.createElement("canvas");
+        still.width = frame.width;
+        still.height = frame.height;
+        still.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
         renderer.render(scene, camera);
-      };
-      rafId = window.requestAnimationFrame(animate);
-    }
+        still.getContext("2d")?.drawImage(frame, 0, 0);
+        container.appendChild(still);
+        crossfade = still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-out" });
+        crossfade.onfinish = clearStill;
+      }
+      if (galleryChange || prefersReduced) renderPreset();
+    };
+
+    const animate = (now: number) => {
+      const delta = Math.min((now - (lastTime ?? now)) / 1000, .05);
+      lastTime = now;
+      elapsedTotal += delta;
+      updateFrame(elapsedTotal, delta);
+      renderOrbit();
+      rafId = requestAnimationFrame(animate);
+    };
+    const reveal = () => {
+      if (disposed || !container.clientWidth || !container.clientHeight) return;
+      handleResize();
+      renderPreset();
+      if (renderer.getContext().isContextLost()) return unavailable();
+      container.appendChild(renderer.domElement);
+      revealed = true;
+      onReady?.();
+      if (prefersReduced) {
+        redrawRef.current = renderPreset;
+        controls.addEventListener("change", renderOrbit);
+      } else {
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    const observer = new ResizeObserver(() => {
+      if (disposed) return;
+      if (revealed) handleResize();
+      else reveal();
+    });
+    renderer.domElement.addEventListener("webglcontextlost", unavailable);
+    decoded.then(() => {
+      if (disposed) return;
+      observer.observe(container);
+      reveal();
+    }).catch(unavailable);
 
     return () => {
+      disposed = true;
+      observer.disconnect();
+      clearStill();
+      switchCamera.current = null;
+      renderer.domElement.removeEventListener("webglcontextlost", unavailable);
+      renderer.domElement.removeEventListener("pointerleave", clearHover);
+      renderer.domElement.removeEventListener("pointercancel", cancelPointer);
       redrawRef.current = null;
       controls.removeEventListener("change", renderOrbit);
       window.cancelAnimationFrame(rafId);
@@ -3146,7 +3241,6 @@ export function HeroTrainScene({
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("resize", handleResize);
       const textures = new Set<THREE.Texture>();
       if (scene.environment) textures.add(scene.environment);
       scene.traverse((obj) => {
@@ -3166,16 +3260,37 @@ export function HeroTrainScene({
   }, []);
 
   return (
-    <div
-      ref={mountRef}
-      style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-      }}
-      aria-label="Droid Express crossing the alpine viaduct"
-      role="group"
-    />
+    <>
+      <div
+        ref={mountRef}
+        style={{ position: "absolute", inset: 0 }}
+        aria-label="Droid Express crossing the alpine viaduct"
+        role="group"
+      />
+      {cameraPreset === "ornaments" ? (
+        (["vercel", "factory", "e2e", "omarchy"] as const).map((brand) => (
+          <button
+            key={brand}
+            data-scene-ui
+            ref={(button) => {
+              if (button) tagButtons.current.set(brand, button);
+              else tagButtons.current.delete(brand);
+            }}
+            className={styles.hotspot}
+            aria-label={ORNAMENT_GIFT_TAGS[brand].title.split(" ")[0]}
+            onClick={() => activateTag.current(brand)}
+          />
+        ))
+      ) : (
+        // React can replay this local action even when the opening image beats hydration.
+        <form action={onTrainClick} data-scene-ui>
+          <button
+            ref={engineButton}
+            className={`${styles.hotspot} ${styles.engine}`}
+            aria-label="Whistle and snow flurry"
+          />
+        </form>
+      )}
+    </>
   );
 }

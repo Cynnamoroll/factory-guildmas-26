@@ -175,9 +175,7 @@ export function makeKeepsakes(scene:T.Scene,w:Workshop) {
     }
   });
   box(parcel,finish(0xffffff,.91,0,paperMap),0,.498,0,1.582,1.051,1.117,.032);
-  const wrap=new T.TextureLoader().load("/parcel/stag.webp");
-  wrap.colorSpace=T.SRGBColorSpace;
-  box(parcel,finish(0xffffff,.85,0,wrap),0,.937,0,1.628,.189,1.153,.017);
+  box(parcel,finish(0xffffff,.85,0,w.wrap),0,.937,0,1.628,.189,1.153,.017);
   box(parcel,red,0,.498,0,.262,1.085,1.167,.028);
   box(parcel,red,0,.498,0,1.648,1.093,.209,.021);
   box(parcel,brass,0,.5,.587,.046,1.072,.018);

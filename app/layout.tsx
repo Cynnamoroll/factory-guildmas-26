@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
+import { SceneLink } from "./components/ScenePreview";
 import type { ReactNode } from "react";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { StationNav } from "./station-nav";
@@ -41,6 +41,36 @@ export const viewport: Viewport = {
   themeColor: "#06111b",
 };
 
+// The poster can be interactive before any client chunk arrives. Keep only one
+// physical tap on an explicit scene object. Links and native forms own their input.
+const firstSceneTap = `(() => {
+  let down, tap;
+  const href = location.href, w = innerWidth, h = innerHeight;
+  function press(e) {
+    down = e.isPrimary && e.button === 0 ? e : null;
+  }
+  function click(e) {
+    const start = down;
+    down = null;
+    if (!start || !e.isTrusted || !e.detail || e.button || e.ctrlKey || e.metaKey ||
+        e.altKey || e.shiftKey || Math.hypot(start.clientX-e.clientX, start.clientY-e.clientY) > 7) return;
+    const target = e.target.closest('[data-scene-tap]');
+    if (!target || !target.contains(start.target) || !target.closest('[data-scene-ready="false"]') ||
+        e.target.closest('a,form,[role=link],:disabled')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    tap ??= { target, clientX: e.clientX, clientY: e.clientY };
+  }
+  addEventListener('pointerdown', press, true);
+  addEventListener('click', click, true);
+  window.takeSceneTap = () => {
+    removeEventListener('pointerdown', press, true);
+    removeEventListener('click', click, true);
+    delete window.takeSceneTap;
+    if (href === location.href && w === innerWidth && h === innerHeight) return tap;
+  };
+})();`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
@@ -48,13 +78,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${fraunces.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
       <body>
+        <script dangerouslySetInnerHTML={{ __html: firstSceneTap }} />
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>
 
         <header className="site-header">
           <div className="site-header-pill">
-            <Link
+            <SceneLink
+              scene="home"
               className="site-brand"
               href="/"
               aria-label="Droid Express: Night Shift home"
@@ -104,7 +136,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 </svg>
               </span>
               <span className="site-brand-copy">Droid Express</span>
-            </Link>
+            </SceneLink>
             <StationNav />
           </div>
         </header>

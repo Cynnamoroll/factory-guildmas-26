@@ -1,12 +1,9 @@
 import * as THREE from "three";
-import { createHeirloomGlobe } from "../../components/HeirloomGlobe";
 import { pipedGable, winterBoughs, winterValley } from "./winter";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { OrnamentBrand } from "../../components/BrandOrnaments";
 import {
   createBrandOrnament3D,
@@ -18,7 +15,6 @@ import {
   TIMINGS,
   routeIndexById,
   type CameraPresetId,
-  type RouteStop,
   type SwitchId,
 } from "./routes";
 import { createVillageTextures, type VillageTextures } from "./textures";
@@ -46,31 +42,24 @@ import {
   createVictorianLanternHead,
 } from "./sculpted";
 
-export interface ScreenMarker {
-  id: SwitchId;
-  code: "A" | "B" | "C";
-  x: number;
-  y: number;
-  visible: boolean;
-}
-
 export type TreeLightMode = "candlelight" | "aurora" | "peppermint" | "golden";
 export type SkyMood = "midnight" | "starlight" | "alpenglow";
 
 export interface VillageCallbacks {
-  onMarkers?: (markers: ScreenMarker[]) => void;
-  onContextLost?: () => void;
   onCameraPresetChange?: (preset: CameraPresetId | null) => void;
   onLandmarkClick?: (id: SwitchId) => void;
   onOrnamentClick?: (brand: OrnamentBrand, source: "tree" | "archway" | "topper") => void;
   onSnowmanClick?: () => void;
   onTreeLightModeChange?: (mode: TreeLightMode) => void;
-  onLocomotiveWhistle?: () => void;
+  onTrainClick?: () => void;
   onSwitchStandClick?: (nextId: SwitchId) => void;
 }
 
 export interface VillageSceneHandle {
-  setInside: (value: boolean, instant?: boolean) => void;
+  resize: (width:number,height:number)=>void;
+  draw: (now:number,dt:number)=>THREE.Texture;
+  setInteractive: (value:boolean)=>void;
+  highlight: (target:SwitchId|"train"|null)=>void;
   setSwitch: (id: SwitchId) => void;
   setDelivered: (delivered: readonly boolean[]) => void;
   startTrip: (id: SwitchId, willDeliver: boolean) => void;
@@ -230,61 +219,16 @@ const createSnowFlockedPine = createOrganicSnowPine;
 const createWreath = createSculptedWreath;
 
 export function mountVillageScene(
-  container: HTMLElement,
-  callbacks: VillageCallbacks = {}
+  renderer: THREE.WebGLRenderer,
+  environment: THREE.Texture,
+  callbacks: VillageCallbacks
 ): VillageSceneHandle {
   const textures: VillageTextures = createVillageTextures();
-
-  // Renderer — Crisp, balanced twilight exposure
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    powerPreference: "high-performance",
-  });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.90;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.domElement.style.width = "100%";
-  renderer.domElement.style.height = "100%";
-  renderer.domElement.style.display = "block";
-  container.replaceChildren(renderer.domElement);
-
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x040b14);
   scene.fog = new THREE.FogExp2(0x264771, 0.0245);
-
-  // Subtle environment reflections so brass, obsidian glass, and custom ornaments gleam without washing out shadows
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
+  scene.environment = environment;
   scene.environmentIntensity = 0.24;
-  pmrem.dispose();
-
-  const globe = createHeirloomGlobe();
-  const room = new THREE.Scene();
-  room.environment = scene.environment;
-  room.environmentIntensity = .22;
-  room.add(globe.group);
-  const lens = new THREE.OrthographicCamera(-1,1,1,-1,.1,20);
-  lens.position.set(0,.94,9);
-  lens.lookAt(0,0,0);
-  const warm = new THREE.DirectionalLight(0xffcd8a,1.77);
-  warm.position.set(-4,3,2);
-  const cold = new THREE.DirectionalLight(0x8fbaff,1.73);
-  cold.position.set(3,2,-3);
-  const lamp = new THREE.PointLight(0xffab50,.163,1.3);
-  lamp.position.set(-.25,1.4,.62);
-  const trackLight = new THREE.PointLight(0xffae64,.156,1.25);
-  trackLight.position.set(.52,1.37,.45);
-  const softbox = new THREE.PointLight(0xffdbb0,.88,2.1);
-  softbox.position.set(.44,1.02,1.67);
-  room.add(warm,cold,lamp,trackLight,softbox);
-  let inside = false;
-  let dive = 0;
-  let radius = 1, footX = 0, footY = 0;
 
   // Camera + OrbitControls
   const initPreset = CAMERA_PRESETS[0];
@@ -312,8 +256,7 @@ export function mountVillageScene(
   composer.addPass(renderPass);
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(1024, 640), 0.32, 0.47, 0.94);
   composer.addPass(bloomPass);
-  const outputPass = new OutputPass();
-  composer.addPass(outputPass);
+  composer.renderToScreen = false;
 
   // Shared PBR Materials (rich twilight contrast, never washed out!)
   const gingerbreadMat = new THREE.MeshStandardMaterial({
@@ -909,7 +852,8 @@ export function mountVillageScene(
 
   // Clickable Victorian Brass Semaphore Switch Stand + Glowing Signal Lantern (A/B/C)
   const switchStand = new THREE.Group();
-  switchStand.position.set(0.84, 0.14, 2.82);
+  switchStand.position.set(2.08, groundY(2.08,5.38), 5.38);
+  switchStand.scale.setScalar(1.52);
   const standBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 0.12, 10), ironMat);
   standBase.position.y = 0.06;
   const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 1.04, 10), ironMat);
@@ -956,7 +900,7 @@ export function mountVillageScene(
   switchLight.position.y = 1.14;
   // Subtle generous hit cylinder so clicking the track switch in 3D feels effortless
   const switchHitProxy = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 1.5, 8),
+    new THREE.CylinderGeometry(0.52, 0.52, 1.5, 8),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   switchHitProxy.position.y = 0.75;
@@ -1006,29 +950,19 @@ export function mountVillageScene(
   const sparkleParticles: SparkleParticle[] = [];
   const clickableRoots: THREE.Object3D[] = [snowman, switchStand];
 
-  // =========================================================================
-  // TWIN SLEEK VICTORIAN STATION GATEWAY LANTERNS (OPEN, UNOBSTRUCTED JUNCTION!)
-  // =========================================================================
-  const gatewayLights: THREE.PointLight[] = [];
-  for (const side of [-1, 1]) {
-    const lx = side * 2.08;
-    const lz = 5.38;
-    const gy = groundY(lx, lz);
-    const gateGlobeMat = new THREE.MeshStandardMaterial({
-      color: 0xffefc4,
-      emissive: 0xffa83e,
-      emissiveIntensity: 1.9,
-      roughness: 0.16,
-    });
-    const gateLamp = createVictorianLamppost(1.52, ironMat, brassMat, gateGlobeMat, snowMat);
-    gateLamp.position.set(lx, gy, lz);
-    const gl = new THREE.PointLight(0xffa444, 2.0, 7.6, 1.65);
-    gl.position.y = 1.88;
-    gateLamp.add(gl);
-    gatewayLights.push(gl);
-    fairyBulbs.push({ mat: gateGlobeMat, phase: side * 0.9, baseIntensity: 1.9 });
-    dioramaRoot.add(gateLamp);
-  }
+  const gateGlobeMat = new THREE.MeshStandardMaterial({
+    color: 0xffefc4,
+    emissive: 0xffa83e,
+    emissiveIntensity: 1.9,
+    roughness: 0.16,
+  });
+  const gateLamp = createVictorianLamppost(1.52, ironMat, brassMat, gateGlobeMat, snowMat);
+  gateLamp.position.set(-2.08, groundY(-2.08,5.38), 5.38);
+  const gateLight = new THREE.PointLight(0xffa444, 2.0, 7.6, 1.65);
+  gateLight.position.y = 1.88;
+  gateLamp.add(gateLight);
+  fairyBulbs.push({ mat: gateGlobeMat, phase: -.9, baseIntensity: 1.9 });
+  dioramaRoot.add(gateLamp);
 
   // =========================================================================
   // GRAND CENTRAL VILLAGE SPRUCE TREE + GILDED FACTORY TOPPER + ONE CURATED SET OF 4 ORNAMENTS
@@ -2808,6 +2742,10 @@ export function mountVillageScene(
   const pBow = createSatinRibbonBow(0.68, activeParcelRibMat);
   pBow.position.y = 0.38;
   activeParcel.add(pBox, pRibA, pRibB, pBow);
+  for(const car of [flatcarGroup,activeParcel]){
+    tagInteractive(car,{kind:"locomotive"});
+    clickableRoots.push(car);
+  }
   dioramaRoot.add(flatcarGroup);
   dioramaRoot.add(activeParcel);
 
@@ -3182,7 +3120,7 @@ export function mountVillageScene(
   }
 
   const onWheel = () => {
-    if(inside) releasePreset();
+    if(controls.enabled) releasePreset();
   };
 
   function triggerLandmarkPlayfulEffect(id: SwitchId) {
@@ -3282,41 +3220,80 @@ export function mountVillageScene(
 
   function findInteractiveHit(clientX: number, clientY: number): InteractiveTag | null {
     const rect = renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
+    if (rect.width <= 0 || !height || clientY - rect.top > height) return null;
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    pointerNdc.y = -((clientY - rect.top) / height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = raycaster.intersectObjects(clickableRoots, true);
     for (const hit of hits) {
       const tag = hit.object.userData?.interactive as InteractiveTag | undefined;
-      if (tag) return tag;
+      if(!tag || hit.object===headBeam || (trip && ["switch","landmark","locomotive"].includes(tag.kind)))continue;
+      let visible=true;
+      for(let node:THREE.Object3D|null=hit.object;node;node=node.parent) {
+        if(!node.visible) {visible=false;break;}
+      }
+      if(!visible)continue;
+      glow.position.copy(hit.point);
+      return tag;
     }
     return null;
   }
 
-  const onPointerDown = (e: PointerEvent) => {
-    pointerDownX = e.clientX;
-    pointerDownY = e.clientY;
-  };
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: textures.softGlowMap, color:0xffbe4a, opacity:.48, blending:THREE.AdditiveBlending,
+    transparent:true, depthTest:false, depthWrite:false,
+  }));
+  glow.renderOrder=12;
+  glow.visible=false;
+  scene.add(glow);
+  let focused: SwitchId | "train" | null = null;
 
-  const onPointerMove = (e: PointerEvent) => {
-    if (!inside) return;
-    if (e.buttons !== 0) {
-      if (Math.hypot(e.clientX-pointerDownX,e.clientY-pointerDownY)>9) releasePreset();
+  function highlightFocus(target: SwitchId | "train" | null) {
+    focused=target;
+    glow.visible=controls.enabled && target!==null;
+    if(!target)return;
+    const train=target==="train";
+    const obj=train ? locoGroup : landmarks[routeIndexById(target)].group;
+    obj.getWorldPosition(glow.position);
+    glow.position.y+=train?.79:1.2;
+    glow.scale.setScalar(train?2.5:4.5);
+  }
+  let pointerId: number | null=null;
+  const onPointerDown = (e:PointerEvent) => {
+    if(!controls.enabled || !e.isPrimary || e.button!==0){
+      pointerId=null;
       return;
     }
-    const hit = findInteractiveHit(e.clientX, e.clientY);
-    renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+    pointerId=e.pointerId;
+    pointerDownX=e.clientX;
+    pointerDownY=e.clientY;
   };
-
-  const onPointerUp = (e: PointerEvent) => {
-    if (!inside) return;
-    const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-    if (dist > 9) return;
-
-    const hit = findInteractiveHit(e.clientX, e.clientY);
-    if (!hit) return;
-
+  const clearPointer=()=>{
+    pointerId=null;
+    highlightFocus(focused);
+    renderer.domElement.style.cursor=controls.enabled?"grab":"default";
+  };
+  const onPointerMove = (e:PointerEvent) => {
+    if(!controls.enabled)return;
+    if(e.buttons!==0){
+      if(Math.hypot(e.clientX-pointerDownX,e.clientY-pointerDownY)>9){
+        clearPointer();
+        releasePreset();
+      }
+      return;
+    }
+    const hit=findInteractiveHit(e.clientX,e.clientY);
+    renderer.domElement.style.cursor=hit?"pointer":"grab";
+    glow.visible=Boolean(hit);
+    if(hit)glow.scale.setScalar(hit.kind==="ornament"?.84:1.36);
+  };
+  const onPointerUp = (e:PointerEvent) => {
+    if(!controls.enabled || pointerId!==e.pointerId)return;
+    clearPointer();
+    if(Math.hypot(e.clientX-pointerDownX,e.clientY-pointerDownY)>9)return;
+    const hit=findInteractiveHit(e.clientX,e.clientY);
+    if(!hit)return;
+    highlightFocus(null);
     if (hit.kind === "landmark") {
       triggerLandmarkPlayfulEffect(hit.id);
       callbacks.onLandmarkClick?.(hit.id);
@@ -3331,7 +3308,7 @@ export function mountVillageScene(
       callbacks.onSnowmanClick?.();
     } else if (hit.kind === "locomotive") {
       triggerLocomotiveWhistleInternal();
-      callbacks.onLocomotiveWhistle?.();
+      if (!trip) callbacks.onTrainClick?.();
     } else if (hit.kind === "switch") {
       if (!trip) {
         selectedSwitchIdx = (selectedSwitchIdx + 1) % ROUTES.length;
@@ -3347,6 +3324,8 @@ export function mountVillageScene(
   };
 
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
+  renderer.domElement.addEventListener("pointerleave",clearPointer);
+  renderer.domElement.addEventListener("pointercancel",clearPointer);
   renderer.domElement.addEventListener("pointermove", onPointerMove);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
   renderer.domElement.addEventListener("wheel",onWheel);
@@ -3472,11 +3451,10 @@ export function mountVillageScene(
   );
 
   // =========================================================================
-  // RESIZE & CONTEXT LOSS HANDLING
+  // VILLAGE FRAMING
   // =========================================================================
   let width = 0;
   let height = 0;
-  let resizePending = true;
 
   function frameCamera() {
     const aspect = width / height;
@@ -3487,72 +3465,14 @@ export function mountVillageScene(
     camera.setViewOffset(width,height,0,-height*clearance,width,height);
   }
 
-  function resize() {
-    resizePending = false;
-    const nextWidth = Math.max(1, container.clientWidth);
-    const nextHeight = Math.max(1, container.clientHeight);
-    if (nextWidth === width && nextHeight === height) return;
-    width = nextWidth;
-    height = nextHeight;
-    const compact = width < height * 1.16;
-    const clearance = parseFloat(getComputedStyle(container).paddingTop);
-    footX = width * (compact ? .5 : .62);
-    footY = compact ? Math.min(height * .835, height - 99) : height * .907;
-    const margin = compact ? Math.min(width*.31,height*.137) + 34 : 4;
-    radius = Math.min(width * (compact ? .447 : .208), (footY - clearance - margin) / 2.575);
+  function resize(nextWidth:number,nextHeight:number) {
+    if (nextWidth===width && nextHeight===height)return;
+    width=nextWidth;
+    height=nextHeight;
     frameCamera();
-    renderer.setSize(width, height, false);
-    composer.setSize(width, height);
-    bloomPass.resolution.set(width, height);
+    composer.setSize(width,height);
+    bloomPass.resolution.set(width,height);
   }
-
-  // setSize clears the drawing buffer. Never do it between the last draw and paint.
-  const ro = new ResizeObserver(() => {
-    resizePending = true;
-  });
-  ro.observe(container);
-
-  const onContextLost = (e: Event) => {
-    e.preventDefault();
-    callbacks.onContextLost?.();
-  };
-  renderer.domElement.addEventListener("webglcontextlost", onContextLost);
-
-  // =========================================================================
-  // SCREEN-SPACE MARKER PROJECTION
-  // =========================================================================
-  const projVec = new THREE.Vector3();
-  let lastMarkerPush = 0;
-
-  function emitMarkers(nowMs: number) {
-    if (!callbacks.onMarkers || trip || activeCameraPreset!=="overview") return;
-    if (nowMs - lastMarkerPush < 48) return;
-    lastMarkerPush = nowMs;
-
-    const out: ScreenMarker[] = ROUTES.map((route: RouteStop) => {
-      projVec.set(...route.pinPos).project(camera);
-      const visible =
-        projVec.z > -1 &&
-        projVec.z < 1 &&
-        Math.abs(projVec.x) <= 1.05 &&
-        Math.abs(projVec.y) <= 1.05;
-      return {
-        id: route.id,
-        code: route.code,
-        x: (projVec.x * 0.5 + 0.5) * width,
-        y: (-projVec.y * 0.5 + 0.5) * height,
-        visible,
-      };
-    });
-    callbacks.onMarkers(out);
-  }
-
-  // =========================================================================
-  // MAIN ANIMATION LOOP
-  // =========================================================================
-  let rafId = 0;
-  let lastFrameMs = performance.now();
-  let disposed = false;
 
   const stackWorld = new THREE.Vector3();
   const parcelDropVec = new THREE.Vector3();
@@ -3586,33 +3506,7 @@ export function mountVillageScene(
     }
   }
 
-  function animate(nowMs: number) {
-    if (disposed) return;
-    rafId = requestAnimationFrame(animate);
-
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
-    lastFrameMs = nowMs;
-    const villageFrame = inside && dive >= 1;
-    if (container.hasAttribute("data-village") !== villageFrame) {
-      container.toggleAttribute("data-village", villageFrame);
-      resizePending = true;
-    }
-    if (resizePending) resize();
-    if (!villageFrame) {
-      dive = reducedMotion ? Number(inside) : clamp01(dive + (inside ? dt : -dt) * 1.8);
-      const progress = dive*dive;
-      const scale = radius * (1 + progress * 4);
-      const x = THREE.MathUtils.lerp(footX, width*.5, dive);
-      const y = THREE.MathUtils.lerp(footY-radius*1.5, height*.5, dive);
-      lens.left = -x / scale;
-      lens.right = (width-x) / scale;
-      lens.top = 1.5 + y / scale;
-      lens.bottom = 1.5 + (y-height) / scale;
-      lens.updateProjectionMatrix();
-      globe.update(dt, reducedMotion);
-      renderer.render(room,lens);
-      return;
-    }
+  function draw(nowMs:number,dt:number) {
     const nowSec = nowMs * 0.001;
     const allDone = deliveredState.every(Boolean);
 
@@ -3732,7 +3626,7 @@ export function mountVillageScene(
     }
 
     // 1. Update Train Trip & Parcel Delivery Arc
-    let trainSpeed = 0;
+    const previousTrainU = currentTrainU;
     const allConsignmentsDone = allDone && !trip;
 
     if (trip) {
@@ -3743,7 +3637,6 @@ export function mountVillageScene(
         if (elapsed < TIMINGS.arrivalMs) {
           const p = easeInOutCubic(elapsed / TIMINGS.arrivalMs);
           const nextU = idleTrainU + p * (0.94 - idleTrainU);
-          trainSpeed = Math.abs(nextU - currentTrainU) / dt;
           currentTrainU = nextU;
           placeTrainAt(currentTrainBranch, currentTrainU);
           activeParcel.visible = true;
@@ -3785,7 +3678,6 @@ export function mountVillageScene(
           const returnDur = TIMINGS.deliveryMs - (TIMINGS.arrivalMs + TIMINGS.transferMs);
           const p = easeInOutCubic((elapsed - (TIMINGS.arrivalMs + TIMINGS.transferMs)) / returnDur);
           const nextU = 0.94 - p * (0.94 - idleTrainU);
-          trainSpeed = Math.abs(nextU - currentTrainU) / dt;
           currentTrainU = nextU;
           placeTrainAt(currentTrainBranch, currentTrainU);
         } else {
@@ -3798,12 +3690,10 @@ export function mountVillageScene(
         if (elapsed < half) {
           const p = easeInOutCubic(elapsed / half);
           const nextU = idleTrainU + p * (0.90 - idleTrainU);
-          trainSpeed = Math.abs(nextU - currentTrainU) / dt;
           currentTrainU = nextU;
         } else if (elapsed < TIMINGS.tripMs) {
           const p = easeInOutCubic((elapsed - half) / half);
           const nextU = 0.90 - p * (0.90 - idleTrainU);
-          trainSpeed = Math.abs(nextU - currentTrainU) / dt;
           currentTrainU = nextU;
         } else {
           currentTrainU = idleTrainU;
@@ -3830,7 +3720,8 @@ export function mountVillageScene(
     }
 
     if (!reducedMotion) {
-      wheelAngle += trainSpeed * dt * 11.0;
+      const travel = Math.abs(currentTrainU - previousTrainU);
+      wheelAngle += travel * 11.0;
       for (const w of locoWheels) w.rotation.x = wheelAngle;
       for (const w of flatWheels) w.rotation.x = wheelAngle * 1.25;
       for (const rod of locoRods) {
@@ -3838,7 +3729,7 @@ export function mountVillageScene(
         rod.position.z = 0.02 - Math.sin(wheelAngle) * 0.075;
       }
 
-      smokeTimer += dt * (trainSpeed > 0.05 ? 5.2 : 1.5);
+      smokeTimer += dt * (travel > 0.05 * dt ? 5.2 : 1.5);
       if (smokeTimer >= 1) {
         smokeTimer = 0;
         stackWorld.set(0, 1.42, 0.68).applyMatrix4(locoGroup.matrixWorld);
@@ -3949,9 +3840,7 @@ export function mountVillageScene(
       for (const pl of lamppostLights) {
         pl.intensity = 1.75 + finaleMix * 1.1;
       }
-      for (const gl of gatewayLights) {
-        gl.intensity = 2.0 + finaleMix * 0.9;
-      }
+      gateLight.intensity = 2.0 + finaleMix * 0.9;
 
       for (const ar of auroraRibbons) {
         const posAttr = ar.mesh.geometry.attributes.position;
@@ -4110,18 +3999,18 @@ export function mountVillageScene(
 
     controls.update();
     followParcel(nowMs);
-    composer.render();
-    emitMarkers(nowMs);
+    composer.render(dt);
+    return composer.readBuffer.texture;
   }
 
-  rafId = requestAnimationFrame(animate);
-
   return {
-    setInside(value, instant = false) {
-      inside = value;
-      if (instant || reducedMotion) dive = Number(value);
-      controls.enabled = value;
-      renderer.domElement.style.cursor = value ? "grab" : "default";
+    resize,
+    draw,
+    highlight: highlightFocus,
+    setInteractive(value) {
+      controls.enabled=value;
+      highlightFocus(null);
+      clearPointer();
     },
     setSwitch(id: SwitchId) {
       selectedSwitchIdx = routeIndexById(id);
@@ -4197,10 +4086,6 @@ export function mountVillageScene(
       launchFireworkBurst();
     },
     triggerSnowFlurry() {
-      if (!inside) {
-        globe.shake();
-        return;
-      }
       flurryTimer = 5.2;
       triggerSparkleBurst(new THREE.Vector3(0, 3.6, -1.35), 28, 0xdcf4ff, 0xffe89e);
     },
@@ -4211,22 +4096,17 @@ export function mountVillageScene(
       triggerOrnamentPlayfulEffect(brand);
     },
     dispose() {
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      ro.disconnect();
-      container.removeAttribute("data-village");
+      renderer.domElement.removeEventListener("pointerleave",clearPointer);
+      renderer.domElement.removeEventListener("pointercancel",clearPointer);
+      glow.material.dispose();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       renderer.domElement.removeEventListener("wheel",onWheel);
-      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
       controls.dispose();
-      globe.dispose();
       pilotRail.dispose();
       bloomPass.dispose();
-      outputPass.dispose();
       composer.dispose();
-      envRT.dispose();
       textures.dispose();
       const geos = new Set<THREE.BufferGeometry>();
       const mats = new Set<THREE.Material>();
@@ -4243,7 +4123,6 @@ export function mountVillageScene(
       });
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
-      renderer.dispose();
     },
   };
 }

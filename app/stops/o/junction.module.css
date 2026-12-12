@@ -11,6 +11,7 @@
 .canvasHost {
   position: absolute;
   padding-top: var(--rail-clearance);
+  padding-bottom: calc(var(--dock) - 36px + var(--safe-bottom));
   inset: 0;
   width: 100%;
   height: 100%;
@@ -19,6 +20,9 @@
 }
 .canvasHost canvas {
   position: absolute;
+  display: block;
+  width: 100%;
+  height: 100%;
   inset: 0;
 }
 
@@ -60,8 +64,104 @@
   mask-image: linear-gradient(#000, transparent);
   filter: blur(5px);
 }
+.glass,
+.base {
+  position: absolute;
+  z-index: 31;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+  touch-action: manipulation;
+}
+.glass {
+  left: calc(var(--center) - var(--radius));
+  top: calc(var(--foot) - var(--radius) * 2.575);
+  width: calc(var(--radius) * 2);
+  height: calc(var(--radius) * 2);
+  border-radius: 50%;
+  clip-path: inset(0 0 11% 0);
+}
+.base {
+  left: calc(var(--center) - var(--radius) * 0.935);
+  top: calc(var(--foot) - var(--radius) * 0.795);
+  width: calc(var(--radius) * 2.02);
+  height: calc(var(--radius) * 0.9);
+  clip-path: polygon(10% 0, 82% 0, 82% 12%, 100% 12%, 100% 63%, 88% 63%, 92% 97%, 0 100%, 0 74%, 9% 40%);
+}
+/* While the poster covers the screen, use its photographed lens,
+   including any crop. Switch back to the live camera on the first draw. */
+.world[data-ready="false"]:has([data-scene-preview]) :is(.glass, .base) {
+  --poster-height: max(100dvh, 62.5vw);
+  --center: calc(50vw + var(--poster-height) * 0.192);
+  --foot: calc(50dvh + var(--poster-height) * 0.407);
+  --radius: calc(var(--poster-height) * 0.317);
+  @media (min-aspect-ratio: 168/100) {
+    --poster-height: max(100dvh, 56.25vw);
+    --center: calc(50vw + var(--poster-height) * 0.2133);
+  }
+  @media (min-aspect-ratio: 19/10) {
+    --poster-height: max(100dvh, 46.21vw);
+    --center: calc(50vw + var(--poster-height) * 0.2597);
+    --radius: calc(var(--poster-height) * 0.28);
+  }
+  @media (max-aspect-ratio: 29/25) {
+    --center: 50vw;
+    --foot: 83.5dvh;
+    --radius: 22.99dvh;
+  }
+  @media (aspect-ratio < 72/100) {
+    --poster-height: max(100dvh, 143.9vw);
+    --foot: calc(50dvh + var(--poster-height) * 0.335);
+    --radius: calc(var(--poster-height) * 0.2345);
+  }
+  @media (aspect-ratio < 615/1000) {
+    --poster-height: max(100dvh, 177.87vw);
+    --radius: calc(var(--poster-height) * 0.2135);
+  }
+  @media (aspect-ratio < 52/100) {
+    --poster-height: max(100dvh, 216.41vw);
+    --radius: calc(var(--poster-height) * 0.2065);
+  }
+}
+@media (116/100 < aspect-ratio < 149/100) {
+  .world [data-scene-preview="o"] img {
+    object-position: 62% 90.7%;
+  }
+  .world[data-ready="false"]:has([data-scene-preview]) :is(.glass, .base) {
+    --poster-height: max(100dvh, 85.47vw);
+    --center: 62vw;
+    --foot: 90.7dvh;
+    --radius: calc(var(--poster-height) * 0.24336);
+  }
+}
+@media (hover: hover) {
+  .glass:hover {
+    box-shadow: inset 0 0 14px 3px #ffe2a682;
+  }
+  .base:hover {
+    background: radial-gradient(ellipse at 87% 40%, #ffd88752, transparent 34%);
+  }
+}
+.world:has(.inviteActions button:first-child:focus-visible) .glass {
+  box-shadow: inset 0 0 16px 5px #ffe2a692;
+}
+.world:has(.inviteActions button:last-child:focus-visible) .base {
+  background: radial-gradient(ellipse at 87% 40%, #ffd88773, transparent 32%);
+}
+.reverse {
+  position: absolute;
+  z-index: 32;
+  left: var(--gutter);
+  top: var(--rail-clearance);
+  text-shadow:
+    0 1px 4px #0a0201,
+    0 3px 18px #070203,
+    0 0 20px #070203;
+}
 .invitation {
   position: absolute;
+  z-index: 32;
   top: 52%;
   left: var(--gutter);
   transform: translateY(-50%);
@@ -113,88 +213,33 @@
   }
 }
 
-.world[data-exterior="false"] {
+.world {
   --dock: clamp(138px, 17dvh, 170px);
 }
 .world[data-mode="map"],
-.world:has(> .canvasHost[data-village]) {
+.world[data-phase="inside"] {
   background: #071424;
 }
-.canvasHost[data-village],
-.pinLayer,
 .mapFallback {
   bottom: calc(var(--dock) - 36px + var(--safe-bottom));
   height: auto;
 }
-.world[data-exterior="false"]::after {
+.world[data-mode="map"]::after,
+.world[data-phase="inside"]::after {
+  z-index: 31;
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    #02091bc2,
-    transparent 17%,
-    transparent 75%,
-    #060913c9 87%,
-    #060913
-  );
+  background: linear-gradient(180deg, #02091bc2, transparent 17%, transparent 75%, #060913c9 87%, #060913);
 }
-.pinLayer {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  z-index: 3;
-  pointer-events: none;
-  overflow: hidden;
-}
-.pin {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: grid;
-  place-items: center;
-  pointer-events: auto;
-  padding: 6px;
-  min-width: 44px;
-  min-height: 44px;
-  cursor: pointer;
-  border: none;
-  color: var(--cream);
-  background: none;
-}
-.pinCode {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  font: 600 17px/1 var(--display);
-  border-radius: 100%;
-  border: 1px solid var(--gold);
-  box-shadow:
-    inset 0 0 0 2px #130e08,
-    inset 0 0 0 3px #c18335,
-    0 4px 10px #040516a1;
-  background: linear-gradient(#4a2416, #170b05);
-}
-.pin[data-selected="true"] .pinCode,
-.pin:hover .pinCode {
-  background: radial-gradient(#bb1916, #620910);
-  box-shadow:
-    inset 0 0 0 2px #ffba5666,
-    0 0 14px #ffae46;
-}
-.pin[data-delivered="true"] .pinCode {
-  background: #065044;
-}
-
 .topbar {
   position: absolute;
   inset: var(--rail-clearance) var(--gutter) auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  z-index: 5;
+  z-index: 32;
   pointer-events: none;
   text-shadow: 0 2px 4px #091123;
 }
@@ -254,7 +299,7 @@
   border: 1px solid var(--gold);
   border-radius: 25px 4px 4px 25px;
   box-shadow: 0 8px 32px #0304067a;
-  z-index: 8;
+  z-index: 33;
 }
 .spotlightCard em {
   display: block;
@@ -272,7 +317,7 @@
 }
 .footer {
   position: absolute;
-  z-index: 4;
+  z-index: 32;
   inset: auto 0 0;
   color: var(--cream);
   background: linear-gradient(transparent, #07111ff0 25%, #07111f 70%);
@@ -284,7 +329,7 @@
   max-width: 1560px;
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 0.42fr) auto;
   gap: clamp(16px, 3vw, 54px);
 }
 .parcel {
@@ -320,62 +365,28 @@
   white-space: nowrap;
   font-size: clamp(18px, 1.48vw, 28px);
 }
-.switchRow {
+.routeControl {
   display: grid;
-  grid-template-columns: 1fr 1.2fr 1fr;
-  align-items: center;
+  color: var(--gold);
+  gap: 5px;
+  font: 600 11px/1.3 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
-.switchRow button {
-  min-height: 48px;
-  padding: 0 6px;
-  border: none;
-  background: none;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  align-items: center;
+.routeControl select {
   color: var(--cream);
-  font: 500 clamp(14px, 1.16vw, 19px)/1.1 var(--display);
+  background: #0a1828;
+  border: 1px solid #d6a6609c;
   cursor: pointer;
-  position: relative;
+  border-radius: 9px;
+  padding: 0 9px;
+  min-height: 44px;
+  max-width: 100%;
+  font: 500 clamp(16px, 1.35vw, 24px)/1.2 var(--display);
 }
-.switchRow button::before {
-  position: absolute;
-  content: "";
-  height: 2px;
-  background: linear-gradient(#f2be69, #8b5b26);
-  inset: 17px 0 auto;
-  z-index: -1;
-}
-.switchRow button:first-child::before {
-  left: 50%;
-}
-.switchRow button:last-child::before {
-  right: 50%;
-}
-.switchRow button span {
-  display: grid;
-  place-items: center;
-  height: 36px;
-  width: 36px;
-  border: 1px solid var(--gold);
-  border-radius: 50%;
-  font: 500 19px/1 var(--display);
-  box-shadow:
-    inset 0 0 0 3px #190c07,
-    inset 0 0 0 4px #9f642c;
-  background: linear-gradient(#48240f, #150b05);
-}
-.switchRow button[aria-checked="true"] span,
-.switchRow button:hover span {
-  box-shadow:
-    inset 0 0 8px #ffa856,
-    0 0 12px #ff9b33b3;
-  background: #980b15;
-  color: white;
-}
-.switchRow button[data-delivered="true"] span {
-  background: #0d4b3b;
+.routeControl select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
 }
 .statusLine {
   margin: 10px auto 0;
@@ -410,7 +421,7 @@
   color: var(--gold);
 }
 @media (max-width: 960px) and (min-height: 541px) {
-  .world[data-exterior="false"] {
+  .world {
     --dock: 225px;
   }
   .waybill {
@@ -428,23 +439,13 @@
   .manifest h2 {
     font-size: 22px;
   }
-  .switchRow button {
-    gap: 4px;
-  }
-  .switchRow button span {
-    width: 32px;
-    height: 32px;
-  }
-  .switchRow button::before {
-    top: 15px;
-  }
   .options {
     flex-wrap: wrap;
     gap: 0 18px;
   }
 }
 @media (max-width: 620px) and (min-height: 541px) {
-  .world[data-exterior="false"] {
+  .world {
     --dock: 272px;
   }
   .topbar > button,
@@ -458,9 +459,20 @@
     font-size: 13px;
   }
   .waybill {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    gap: 16px 8px;
+    grid-template-columns: 1fr auto;
+  }
+  .routeControl span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .routeControl select {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 4px;
+  }
+  .routeControl {
+    min-width: 0;
   }
   .manifest h2 {
     font-size: 20px;
@@ -468,12 +480,9 @@
   .footer {
     padding-top: 20px;
   }
-  .switchRow {
-    width: min(350px, 100%);
-  }
   .waybill > button {
-    font-size: 20px;
-    width: min(310px, 100%);
+    font-size: clamp(14px, 4vw, 19px);
+    padding-inline: 12px;
   }
   .options {
     max-width: 360px;
@@ -503,7 +512,7 @@
   }
 }
 @media (max-height: 540px) {
-  .world[data-exterior="false"] {
+  .world {
     --dock: 103px;
   }
   .topbar {
@@ -513,7 +522,7 @@
     padding: 14px 16px 5px;
   }
   .waybill {
-    grid-template-columns: minmax(0, 1.4fr) minmax(192px, 1fr) auto;
+    grid-template-columns: minmax(0, 1.4fr) minmax(148px, 0.6fr) auto;
     gap: 10px;
   }
   .manifest h2 {
@@ -530,18 +539,6 @@
   }
   .parcel span {
     font-size: 10px;
-  }
-  .switchRow button {
-    font-size: 12px;
-    padding-inline: 0;
-    gap: 4px;
-  }
-  .switchRow button span {
-    width: 30px;
-    height: 30px;
-  }
-  .switchRow button::before {
-    top: 14px;
   }
   .waybill > button {
     font-size: 14px;
@@ -560,6 +557,10 @@
 @media (max-height: 540px) and (max-width: 680px) {
   .waybill {
     grid-template-columns: 1fr auto;
+  }
+  .routeControl span {
+    position: absolute;
+    clip-path: inset(50%);
   }
   .manifest {
     grid-column: 1/-1;

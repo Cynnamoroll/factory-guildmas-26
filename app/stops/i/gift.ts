@@ -128,6 +128,7 @@ function ticket(p: Palette, parent: T.Group) {
     [0.23, 1.615, 0.94],
     [0.25, 1.29, 0.987],
   ]);
+  return tag;
 }
 
 function waxSeal(p: Palette, parent: T.Group) {
@@ -350,6 +351,6 @@ export function createGift(p: Palette, wrapping: T.Texture) {
     mesh(bow, new T.SphereGeometry(0.083, 22, 16), berry, x, y, z);
     mesh(bow, new T.SphereGeometry(0.013, 10, 8), p.bronze, x - 0.02, y + 0.044, z + 0.067);
   }
-  ticket(p, gift);
-  return { gift, bow, ...waxSeal(p, gift) };
+  const tag = ticket(p, gift);
+  return { gift, bow, tag, ...waxSeal(p, gift) };
 }

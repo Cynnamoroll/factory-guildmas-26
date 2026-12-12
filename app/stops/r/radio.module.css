@@ -21,11 +21,88 @@
   cursor: grab;
   touch-action: none;
 }
+.viewport[data-scene-ready="false"] .stage canvas {
+  opacity: 0;
+}
+.intro,
+.back,
+.footer {
+  z-index: 32;
+}
 .stage canvas:active {
   cursor: grabbing;
 }
+.cabinet,
+.hint {
+  pointer-events: none;
+  position: absolute;
+  z-index: 33;
+  background: #081719f5;
+  font: 500 14px/1.3 var(--sans);
+  padding: 8px 12px;
+  border: 1px solid var(--gold);
+  border-radius: 24px;
+  color: var(--cream);
+  box-shadow: 0 2px 12px #06091199;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+.cabinet:not(:focus-visible) {
+  opacity: 0;
+}
+/* Match the opening receiver silhouette until the canvas takes over pointer hits. */
+.stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+  --scale: 100dvh;
+  pointer-events: auto;
+  cursor: pointer;
+  left: calc(50% + var(--scale) * 0.25);
+  top: calc(50% + var(--scale) * 0.045);
+  width: calc(var(--scale) * 0.78);
+  height: calc(var(--scale) * 0.61);
+  border-radius: 50% 50% 3% 3% / 29% 29% 3% 3%;
+}
+@media (108/100 < aspect-ratio < 1585/1000) {
+  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+    --scale: max(68.24dvh, 63.07vw);
+  }
+}
+@media (max-aspect-ratio: 108/100) {
+  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+    --scale: 60.66dvh;
+    left: 50%;
+    top: calc(50% + var(--scale) * 0.23);
+  }
+}
+@media (aspect-ratio < 72/100) {
+  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+    --scale: max(88vw, 61dvh);
+  }
+}
+@media (aspect-ratio < 615/1000) {
+  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+    --scale: max(100vw, 46dvh);
+  }
+}
+.hint {
+  transform: translate(-50%, calc(-100% - 20px));
+}
+.hint::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 20px);
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ffdb8d30;
+  box-shadow:
+    0 0 14px #ffcc68ab,
+    inset 0 0 6px #ffcf7f;
+}
 
 .shade {
+  z-index: 31;
   pointer-events: none;
   background:
     linear-gradient(#060911b0, transparent 17%, transparent 78%, #0f0504bb),
@@ -171,11 +248,16 @@
   display: inline-block;
   transform: rotate(180deg);
 }
-.footer .step {
-  font-size: 32px;
-  text-align: center;
-  width: 44px;
-  font-weight: 400;
+@media (prefers-reduced-motion: no-preference) {
+  .song {
+    animation: tuned 540ms ease-out;
+  }
+}
+@keyframes tuned {
+  from {
+    color: #ffe891;
+    text-shadow: 0 0 14px #ffc258;
+  }
 }
 .more {
   font-size: clamp(17px, 1.4vw, 24px);
@@ -412,10 +494,9 @@
     font-size: 9px;
     letter-spacing: 0.03em;
   }
-  .footer .step,
   .more {
     flex: none;
-    width: 40px;
+    width: 44px;
     justify-content: center;
   }
   .more span {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { HearthImages } from "./textures";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -124,9 +125,10 @@ export function bake(root: T.Group) {
   });
 }
 
-export function makeWorkshop() {
-  function texture(name: string, repeat = 1) {
-    const map = new T.TextureLoader().load(`/hearth/${name}.webp`);
+export function makeWorkshop(images: HearthImages) {
+  function texture(name: keyof HearthImages, repeat = 1) {
+    const map = new T.Texture(images[name]);
+    map.needsUpdate = true;
     map.colorSpace = T.SRGBColorSpace;
     map.wrapS = map.wrapT = T.MirroredRepeatWrapping;
     map.repeat.setScalar(repeat);
@@ -196,7 +198,7 @@ export function makeWorkshop() {
     bow, lantern, shadow, glow, brass, red, ebony, lamp, halo,
     pine: finish(0x124539,.91), green: finish(0x14805b, .48, .15),
     icing: finish(0xfff3d9), snow: finish(0xe4f0ff, .86),
-    forest: texture("pines"), wallpaper: texture("damask"),
+    forest: texture("pines"), wallpaper: texture("damask"), wrap: texture("wrap"),
     walnut: finish(0xe9d2bf, .56, .05, wood), chocolate: finish(0x8b5342, .61, 0, wood),
     biscuit: finish(0xe6dfd7, .95, 0, texture("biscuit", 1.45)),
     glass: new T.MeshBasicMaterial({ map: texture("light"), toneMapped: false }),

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { RadioTextures } from "./radio-textures";
 import { createBrandOrnament3D, type BrandOrnamentKind } from "../../components/three-ornaments";
 import {
   box,
@@ -98,10 +99,8 @@ function shadow(parent: THREE.Object3D, x: number, z: number, w: number, d: numb
   return patch;
 }
 
-function garland(scene: THREE.Scene, m: Finishes, haze: THREE.Texture, loader: THREE.TextureLoader) {
+function garland(scene: THREE.Scene, m: Finishes, haze: THREE.Texture, sprigMap: THREE.Texture) {
   const random = randomSequence();
-  const sprigMap = loader.load("/radio/sprig.webp");
-  sprigMap.colorSpace = THREE.SRGBColorSpace;
   const leafy = new THREE.MeshStandardMaterial({ map: sprigMap, alphaTest: 0.32, side: THREE.DoubleSide });
   const bulb = new THREE.MeshBasicMaterial({ color: 0xffefd0, toneMapped: false });
   const pine = new THREE.PlaneGeometry(1, 0.4);
@@ -277,14 +276,9 @@ function windowFrame(scene: THREE.Scene, m: Finishes) {
   );
 }
 
-export function carriage(
-  scene: THREE.Scene,
-  m: Finishes,
-  haze: THREE.Texture,
-  loader: THREE.TextureLoader,
-) {
+export function carriage(scene: THREE.Scene, m: Finishes, haze: THREE.Texture, maps: RadioTextures) {
   const pane = windowFrame(scene, m);
-  const decorations = garland(scene, m, haze, loader);
+  const decorations = garland(scene, m, haze, maps.sprig);
   box(scene, m.walnut, 12, 0.19, 0.6, 0.065, 0, 0.52, -1.98);
   box(scene, m.brass, 12, 0.035, 0.62, 0.017, 0, 0.52, -1.98);
   const table = m.walnut.clone();
@@ -348,10 +342,12 @@ export function carriage(
   return { pane, steam, cocoa, ...decorations };
 }
 
-export function night(scene: THREE.Scene, loader: THREE.TextureLoader, haze: THREE.Texture) {
+export function night(
+  scene: THREE.Scene,
+  { alps: sky, spruce: forest }: RadioTextures,
+  haze: THREE.Texture,
+) {
   const random = randomSequence();
-  const sky = loader.load("/radio/alps.webp");
-  sky.colorSpace = THREE.SRGBColorSpace;
   sky.wrapS = THREE.MirroredRepeatWrapping;
   const alps = mesh(
     scene,
@@ -363,8 +359,6 @@ export function night(scene: THREE.Scene, loader: THREE.TextureLoader, haze: THR
   );
   sky.repeat.x = 1.8;
   sky.offset.x = -0.32;
-  const forest = loader.load("/radio/spruce.webp");
-  forest.colorSpace = THREE.SRGBColorSpace;
   forest.wrapS = THREE.RepeatWrapping;
   forest.repeat.x = 2;
   mesh(

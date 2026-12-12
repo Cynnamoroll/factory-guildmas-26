@@ -67,7 +67,8 @@ export function grain() {
     const img = ctx.createImageData(512, 512);
     for (let i = 0; i < img.data.length; i += 4) {
       const n = Math.random() * 180 + 40;
-      img.data.set([n, n, n, 255], i);
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = n;
+      img.data[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
   });

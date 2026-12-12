@@ -7,8 +7,22 @@
   color: var(--cream);
 }
 
+.worldStage[data-scene-ready="false"][data-scene-failed="false"]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 60% 60%, #173c55, #051525 75%);
+}
+
+.worldStage[data-scene-ready="false"] .hotspot:not(.engine) {
+  display: none;
+}
+
 .vignette {
   position: absolute;
+  z-index: 31;
   inset: 0;
   pointer-events: none;
   background:
@@ -22,6 +36,7 @@
 .controls,
 .giftToast {
   position: absolute;
+  z-index: 32;
   pointer-events: none;
   text-shadow: 0 2px 6px #000, 0 0 15px #001021;
 }
@@ -107,7 +122,6 @@
   letter-spacing: -.025em;
 }
 
-.views button[aria-pressed="true"],
 .worldStage button:hover,
 .tags button {
   color: var(--gold);
@@ -148,6 +162,112 @@
   color: #671509;
   font-size: 28px;
   cursor: pointer;
+}
+
+.worldStage .hotspot {
+  position: absolute;
+  z-index: 31;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.worldStage .engine {
+  left: 62%;
+  top: 58%;
+  pointer-events: none;
+}
+
+.worldStage[data-scene-ready="false"] .engine {
+  /* Match the opening picture's cover crop until raycasting takes over. */
+  --frame-ratio: 1.6;
+  left: 50%;
+  top: 50%;
+  width: max(100%, calc(100dvh * var(--frame-ratio)));
+  height: max(100%, calc(100vw / var(--frame-ratio)));
+  border-radius: 0;
+  margin: 0;
+  translate: -50% -50%;
+  clip-path: polygon(10% 42%, 43% 42%, 46% 37%, 79% 35%, 87% 52%, 87% 84%, 69% 84%, 10% 56%);
+  pointer-events: auto;
+}
+
+@media (min-aspect-ratio: 168/100) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: 1.778;
+    clip-path: polygon(14% 42%, 43% 42%, 46% 37%, 76% 35%, 84% 52%, 84% 84%, 66% 84%, 14% 56%);
+  }
+}
+
+@media (min-aspect-ratio: 19/10) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: 2.164;
+    clip-path: polygon(20% 42%, 43% 42%, 46% 37%, 72% 35%, 78% 52%, 78% 84%, 64% 84%, 20% 56%);
+  }
+}
+
+@media (aspect-ratio < 126/100) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: 1.18;
+    clip-path: polygon(2% 42%, 37% 42%, 42% 38%, 80% 36%, 86% 52%, 86% 67%, 91% 69%, 86% 80%, 74% 83%, 2% 56%);
+  }
+}
+
+@media (aspect-ratio < 105/100) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: .945;
+    clip-path: polygon(0 43%, 32% 43%, 36% 39%, 73% 38%, 80% 52%, 80% 65%, 84% 67%, 78% 79%, 65% 81%, 0 56%);
+  }
+}
+
+@media (aspect-ratio < 79/100) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: .695;
+    clip-path: polygon(0 42%, 60% 39%, 80% 52%, 80% 77%, 45% 77%, 0 57%);
+  }
+}
+
+@media (aspect-ratio < 615/1000) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: .562;
+  }
+}
+
+@media (aspect-ratio < 52/100) {
+  .worldStage[data-scene-ready="false"] .engine {
+    --frame-ratio: .462;
+  }
+}
+
+.hotspot:focus-visible,
+.worldStage:not(:has(.hotspot:focus-visible)) .hotspot:is([data-hover], :not(.engine):hover) {
+  box-shadow: inset 0 0 20px #ffd27740, 0 0 14px #ffc46d91;
+  outline: 2px solid var(--cream);
+}
+
+.hotspot:focus-visible::after,
+.worldStage:not(:has(.hotspot:focus-visible)) .hotspot:is([data-hover], :not(.engine):hover)::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + .45rem);
+  left: 50%;
+  translate: -50%;
+  white-space: nowrap;
+  background: #140b05ec;
+  color: var(--cream);
+  padding: .32em .55em;
+  border-radius: 4px;
+  font: 500 14px/1.2 var(--display);
+  pointer-events: none;
+}
+
+.controls [role="status"] {
+  min-height: 1.4em;
 }
 
 @media (max-aspect-ratio: 1/1) {
@@ -191,6 +311,12 @@
   .eyebrow,
   .thanks p {
     display: none;
+  }
+  .controls p[data-active="true"] {
+    display: block;
+    position: absolute;
+    bottom: 100%;
+    width: 100%;
   }
   .title a {
     font-size: 18px;

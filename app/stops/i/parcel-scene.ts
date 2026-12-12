@@ -3,13 +3,19 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { createBench, destination } from "./bench";
 import { glow, mesh, paint, palette, place } from "./craft";
 import { createGift } from "./gift";
+import { frameCamera, previewCamera, workshopSpan, type PreviewFrame } from "./framing";
 
-export type DispatchPhase = "ready" | "dispatching" | "arrived";
+export type DispatchPhase = "ready" | "dispatching" | "arrived" | "returning";
 export type CameraPreset = "workshop" | "ornaments" | "parcel" | "chute";
 export type LightingMood = "hearth" | "frost";
 export type WorkshopEvent = "parcel-rock" | "lamp-toggle" | "ornament-chime" | "snow-flurry";
 
 interface Options {
+  wood: HTMLImageElement;
+  paper: HTMLImageElement;
+  highlight: HTMLDivElement;
+  onManifest: () => void;
+  onFailure: () => void;
   initialReducedMotion: boolean;
   onPhaseChange: (phase: DispatchPhase) => void;
   onMoodChange: (mood: LightingMood) => void;
@@ -19,6 +25,8 @@ interface Options {
 }
 
 export interface WorkshopSceneHandle {
+  tap: (x: number, y: number, preview?: PreviewFrame) => void;
+  highlight: (target: string | null) => void;
   dispatch: () => void;
   reset: () => void;
   setCameraPreset: (preset: CameraPreset) => void;
@@ -70,22 +78,18 @@ function release(scene: T.Scene) {
   for (const resource of [...geometries, ...materials, ...textures]) resource.dispose();
 }
 
-export async function mountScene(
+export function mountScene(
   canvas: HTMLCanvasElement,
   options: Options,
   signal: AbortSignal,
-): Promise<WorkshopSceneHandle | undefined> {
-  const loader = new T.TextureLoader();
-  const [wood, paper] = await Promise.all(
-    ["walnut", "stag"].map((key) => loader.loadAsync(`/parcel/${key}.webp`)),
-  );
+): WorkshopSceneHandle | undefined {
   if (signal.aborted) return;
   const context = canvas.getContext("webgl2", {
     alpha: true,
     antialias: true,
     powerPreference: "high-performance",
   });
-  if (!context) return;
+  if (!context || context.isContextLost()) return;
 
   const renderer = new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
   renderer.setClearColor(0, 0);
@@ -103,6 +107,9 @@ export async function mountScene(
   scene.environment = env.texture;
   scene.environmentIntensity = 0.29;
 
+  const wood = new T.Texture(options.wood);
+  const paper = new T.Texture(options.paper);
+  wood.needsUpdate = paper.needsUpdate = true;
   wood.colorSpace = paper.colorSpace = T.SRGBColorSpace;
   const p = palette(wood);
   const machine = createBench(p);
@@ -166,7 +173,9 @@ export async function mountScene(
     preset: CameraPreset = "workshop",
     mood: LightingMood = "hearth";
   let time = 0,
-    dispatchAt = 0,
+    progressTime = 0,
+    returnFrom = 0,
+    returnAt = 0,
     sparkAt = -12,
     rockAt = -12,
     flurryUntil = -12,
@@ -192,13 +201,14 @@ export async function mountScene(
     const w = Math.max(1, canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, canvas.clientHeight || window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (w === width && h === height && renderer.getPixelRatio() === dpr) return;
+    if (w === width && h === height && renderer.getPixelRatio() === dpr) return false;
     width = w;
     height = h;
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    return true;
   }
 
   function setPhase(next: DispatchPhase) {
@@ -208,6 +218,7 @@ export async function mountScene(
 
   function setCameraPreset(next: CameraPreset) {
     dirty = true;
+    highlight(null);
     preset = next;
     goalYaw = goalTilt = 0;
     goalZoom = 1;
@@ -242,13 +253,40 @@ export async function mountScene(
   }
 
   function finish() {
+    progressTime = duration;
     setPhase("arrived");
     sparkAt = time;
   }
 
+  function dispatch() {
+    if (phase !== "ready") return;
+    setCameraPreset("workshop");
+    if (reduced) finish();
+    else setPhase("dispatching");
+  }
+
+  function rewind() {
+    progressTime = 0;
+    setPhase("ready");
+  }
+
+  function reset() {
+    if (phase === "ready" || phase === "returning") return;
+    setCameraPreset("workshop");
+    sparkAt = rockAt = -12;
+    returnFrom = progressTime;
+    returnAt = time;
+    if (reduced || !returnFrom) rewind();
+    else setPhase("returning");
+  }
+
   function operate(elapsed: number) {
-    const press = smooth(elapsed, 0, 0.6) - smooth(elapsed, 0.87, 1.34);
-    const lift = smooth(elapsed, 0, 0.32) - smooth(elapsed, 1.01, 1.37);
+    // Reverse the conveyor, not the postmark. A cancelled press only retracts from its current depth.
+    const retracting = phase === "returning" && returnFrom < 1.35;
+    const stampTime = retracting ? returnFrom : elapsed;
+    const pressure = retracting ? elapsed / returnFrom : 1;
+    const press = (smooth(stampTime, 0, 0.6) - smooth(stampTime, 0.87, 1.34)) * pressure;
+    const lift = (smooth(stampTime, 0, 0.32) - smooth(stampTime, 1.01, 1.37)) * pressure;
     const run = smooth(elapsed, 1.35, 4.2);
     const settle = Math.sin(elapsed * 13) * Math.sin(run * Math.PI);
     const x = destination * run;
@@ -256,7 +294,7 @@ export async function mountScene(
     parcel.gift.position.set(x, Math.abs(settle) * 0.012 + rock * 0.035, 0);
     parcel.gift.rotation.z = rock * Math.sin(21 * (time - rockAt)) * 0.046 + settle * 0.005;
     parcel.bow.rotation.z = reduced ? 0 : 0.014 * Math.sin(2.1 * time) + 0.052 * settle;
-    parcel.ink.visible = elapsed >= 0.6;
+    parcel.ink.visible = stampTime >= 0.6;
     contact.position.x = x;
     machine.stamp.position.set(
       lerp(-1.41, 0.81, press),
@@ -294,14 +332,18 @@ export async function mountScene(
     const progress = smooth(x, 0, destination);
     const cy = chute ? 1.06 : ornaments ? (portrait ? 0.16 : -0.46) : close ? 1 : 0.6 + 0.24 * progress;
     const cz = ornaments ? 1.3 : 0;
-    const scale = ornaments ? 2.16 : close ? 3.96 : chute ? 5.3 : 5.03 + 0.38 * progress;
-    const portraitSpan = Math.max(
-      ornaments ? 4.4 : close ? 6.4 : 8.32,
-      (ornaments ? 2.96 : chute ? 4.85 : close ? 3.35 : 3.83 + 0.53 * progress) / camera.aspect,
-    );
-    const span = portrait
-      ? portraitSpan
-      : Math.max(scale, (ornaments ? 4.7 : close ? 5.66 : 7.82) / camera.aspect);
+    const span =
+      preset === "workshop"
+        ? workshopSpan(camera.aspect, progress)
+        : portrait
+          ? Math.max(
+              ornaments ? 4.4 : close ? 6.4 : 8.32,
+              (ornaments ? 2.96 : close ? 3.35 : 4.85) / camera.aspect,
+            )
+          : Math.max(
+              ornaments ? 2.16 : close ? 3.96 : 5.3,
+              (ornaments ? 4.7 : close ? 5.66 : 7.82) / camera.aspect,
+            );
     const dist = (span * zoom) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2)));
     const pitch = clamp((ornaments ? 0.16 : close ? 0.44 : chute ? 0.19 : 0.285) + tilt, 0.07, 0.8);
     const angle = (ornaments ? -0.08 : chute ? 0.24 : -0.369) + yaw;
@@ -312,26 +354,26 @@ export async function mountScene(
       Math.cos(angle) * Math.cos(pitch),
     );
     aim.lerp(target, easing);
-    if (phase === "dispatching" && preset === "workshop" && x > 0) aim.x = x;
     eye.lerp(offset.multiplyScalar(dist), easing);
     camera.position.copy(aim).add(eye);
     camera.lookAt(aim);
-    camera.setViewOffset(
-      width,
-      height,
-      portrait ? 0 : -width * 0.172,
-      portrait ? -height * 0.061 : 0,
-      width,
-      height,
-    );
-    key.position.x = cx - 4.7;
-    key.target.position.x = cx;
+    frameCamera(camera, width, height);
+    key.position.x = aim.x - 4.7;
+    key.target.position.x = aim.x;
   }
 
   function animate(dt: number, instant = false) {
-    const elapsed = phase === "ready" ? 0 : phase === "arrived" ? duration : time - dispatchAt;
-    if (phase === "dispatching" && elapsed >= duration) finish();
-    const x = operate(elapsed);
+    if (phase === "dispatching") {
+      progressTime += dt;
+      if (progressTime >= duration) finish();
+    } else if (phase === "returning") {
+      const u = smooth(time - returnAt, 0, Math.min(2.1, 0.3 + returnFrom * 0.48));
+      progressTime = lerp(returnFrom, returnFrom < 1.35 ? 0 : 1.35, u);
+      if (u === 1) rewind();
+    }
+    const previousX = parcel.gift.position.x;
+    const x = operate(progressTime);
+    if (preset === "workshop" || preset === "parcel") aim.x += x - previousX;
     compose(x, dt, instant);
     cool = lerp(cool, mood === "hearth" ? 0 : 1, reduced ? 1 : Math.min(1, dt * 3.8));
     key.color.lerpColors(warm, cold, cool);
@@ -384,29 +426,78 @@ export async function mountScene(
     }
     flakes.positions.needsUpdate = true;
     renderer.render(scene, camera);
+    positionHighlight();
   }
 
   const ray = new T.Raycaster();
-  ray.params.Points.threshold = 0.025;
-  const targets = [parcel.gift, machine.lamp, machine.candles, ...machine.ornaments.map((o) => o.pivot)];
-  function hit(e: PointerEvent) {
-    const r = canvas.getBoundingClientRect();
-    ray.setFromCamera(
-      new T.Vector2(((e.clientX - r.left) * 2) / r.width - 1, 1 - ((e.clientY - r.top) * 2) / r.height),
-      camera,
-    );
-    let object: T.Object3D | null = ray.intersectObjects(targets)[0]?.object ?? null;
-    while (object && !targets.some((t) => t === object)) object = object.parent;
-    if (
-      !object &&
-      width > height * 1.04 &&
-      e.clientX > width * 0.89 &&
-      e.clientY > height * 0.3 &&
-      e.clientY < height * 0.52
-    )
-      return 1;
-    return targets.findIndex((t) => t === object);
+  const subjects = [
+    { name: "parcel", root: parcel.gift, anchor: [-0.48, 0.82, 0.93], label: "Practice dispatch" },
+    { name: "tag", root: parcel.tag, anchor: [0, 0, 0.01], label: "Manifest" },
+    { name: "seal", root: parcel.seal, anchor: [0, 0, 0.06], label: "Check the seal" },
+    { name: "stamp", root: machine.stamp, anchor: [0, 0.54, 0], label: "Practice dispatch" },
+    { name: "lamp", root: machine.lamp, anchor: [0, 0, 0], label: "Change light" },
+    { name: "candles", root: machine.candles, anchor: [0, 1.14, 0], label: "Change light" },
+    ...machine.ornaments.map(({ brand, item }) => ({
+      name: brand,
+      root: item,
+      anchor: [0, 0, 0],
+      label: `Thank you · ${brand.toUpperCase()}`,
+    })),
+  ];
+  // Only physical meshes should consume a tap. In particular, glow sprites and paper shadows
+  // extend well past the lamp, tag and seal.
+  const targets = new Map<T.Object3D, string>();
+  for (const { name, root } of subjects) {
+    root.traverse((obj) => {
+      if (obj instanceof T.Mesh && !obj.material.transparent) targets.set(obj, name);
+    });
   }
+  const solids = Array.from(targets.keys());
+  const marker = options.highlight;
+  const projected = new T.Vector3();
+  let selected: (typeof subjects)[number] | undefined;
+  function positionHighlight() {
+    if (!selected) return;
+    if ((selected.name === "parcel" || selected.name === "stamp") && phase !== "ready") {
+      highlight(null);
+      return;
+    }
+    projected.fromArray(selected.anchor).applyMatrix4(selected.root.matrixWorld).project(camera);
+    const x = ((projected.x + 1) * width) / 2;
+    const y = ((1 - projected.y) * height) / 2;
+    marker.hidden = x < 0 || x > width || y < 0 || y > height;
+    if (marker.hidden) return;
+    marker.style.transform = `translate3d(${x}px,${y}px,0)`;
+    marker.style.setProperty("--shift", `${clamp(x, 85, width - 85) - x}px`);
+  }
+  function highlight(name: string | null) {
+    selected = subjects.find((subject) => subject.name === name);
+    marker.hidden = !selected;
+    if (!selected) return;
+    marker.textContent = selected.label;
+    positionHighlight();
+  }
+  function hit(x: number, y: number, preview?: PreviewFrame) {
+    const r = preview ?? canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2(((x - r.left) * 2) / r.width - 1, 1 - ((y - r.top) * 2) / r.height),
+      preview ? previewCamera(camera, aim, preview) : camera,
+    );
+    const first = ray.intersectObjects(solids, false)[0];
+    const target = first && targets.get(first.object);
+    if ((target === "parcel" || target === "stamp") && phase !== "ready") return null;
+    return target ?? null;
+  }
+  function tap(x: number, y: number, preview?: PreviewFrame) {
+    const name = hit(x, y, preview);
+    highlight(null);
+    if (name === "parcel" || name === "stamp") dispatch();
+    else if (name === "tag") options.onManifest();
+    else if (name === "seal") rockParcel();
+    else if (name === "lamp" || name === "candles") setLightingMood(mood === "hearth" ? "frost" : "hearth");
+    else if (name) twirl(machine.ornaments.findIndex((o) => o.brand === name));
+  }
+  canvas.addEventListener("pointerleave", () => highlight(null), { signal });
   let drag: { x: number; y: number; id: number; moved: boolean } | null = null;
   const touches = new Map<number, T.Vector2>();
   const gap = () => {
@@ -417,6 +508,7 @@ export async function mountScene(
     "pointerdown",
     (e) => {
       if (e.button !== 0) return;
+      highlight(null);
       canvas.setPointerCapture(e.pointerId);
       if (e.pointerType === "touch") touches.set(e.pointerId, new T.Vector2(e.clientX, e.clientY));
       if (!e.isPrimary) {
@@ -441,7 +533,11 @@ export async function mountScene(
       }
       point?.set(e.clientX, e.clientY);
       if (!drag) {
-        if (e.pointerType === "mouse") canvas.style.cursor = hit(e) < 0 ? "grab" : "pointer";
+        if (e.pointerType === "mouse") {
+          const name = hit(e.clientX, e.clientY);
+          canvas.style.cursor = name ? "pointer" : "grab";
+          highlight(name);
+        }
         return;
       }
       if (drag.id !== e.pointerId) return;
@@ -465,13 +561,9 @@ export async function mountScene(
         drag = { ...drag, x, y };
       }
       if (drag?.id !== e.pointerId) return;
-      const tap = !drag.moved;
+      const tapped = !drag.moved;
       drag = null;
-      if (!tap) return;
-      const index = hit(e);
-      if (index === 0) rockParcel();
-      if (index === 1 || index === 2) setLightingMood(mood === "hearth" ? "frost" : "hearth");
-      if (index >= 3) twirl(index - 3);
+      if (tapped) tap(e.clientX, e.clientY);
     },
     { signal },
   );
@@ -500,16 +592,32 @@ export async function mountScene(
     const dt = clamp((now - last) / 1000, 0, 0.15);
     last = now;
     if (!reduced) time += dt;
-    if (!reduced || dirty) animate(dt);
+    try {
+      if (!reduced || dirty) animate(dt);
+    } catch {
+      options.onFailure();
+      return;
+    }
     dirty = false;
     frame = requestAnimationFrame(tick);
   }
   resize();
-  animate(0, true);
+  try {
+    animate(0, true);
+    if (context.isContextLost()) throw new Error("Workshop context lost");
+  } catch (error) {
+    release(scene);
+    env.dispose();
+    renderer.dispose();
+    throw error;
+  }
   function resized() {
-    resize();
-    compose(phase === "arrived" ? destination : parcel.gift.position.x, 0, true);
-    dirty = true;
+    if (disposed) return;
+    try {
+      if (resize()) animate(0, true);
+    } catch {
+      options.onFailure();
+    }
   }
   const observer = new ResizeObserver(resized);
   observer.observe(canvas);
@@ -517,24 +625,16 @@ export async function mountScene(
   frame = requestAnimationFrame(tick);
 
   return {
-    dispatch() {
-      if (phase !== "ready") return;
-      setCameraPreset("workshop");
-      dispatchAt = time;
-      if (reduced) finish();
-      else setPhase("dispatching");
-    },
-    reset() {
-      setCameraPreset("workshop");
-      setPhase("ready");
-      sparkAt = rockAt = -12;
-      compose(0, 0, true);
-    },
+    dispatch,
+    reset,
+    tap,
+    highlight,
     setReducedMotion(next) {
       reduced = next;
       dirty = true;
       if (next) {
         if (phase === "dispatching") finish();
+        if (phase === "returning") rewind();
         flurryUntil = -1;
         options.onFlurryChange(false);
       }
@@ -545,7 +645,9 @@ export async function mountScene(
     rockParcel,
     twirl,
     dispose() {
+      if (disposed) return;
       disposed = true;
+      highlight(null);
       cancelAnimationFrame(frame);
       observer.disconnect();
       release(scene);
