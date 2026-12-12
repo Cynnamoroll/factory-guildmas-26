@@ -4,7 +4,7 @@ import GingerbreadFinale from "./gingerbread-finale";
 export const metadata: Metadata = {
   title: "Gingerbread Hearth",
   description:
-    "Final Stop D on the Droid Express: step inside the snowy 3D gingerbread house hearth holding all four prior stops, a glowing Stop O glass snow globe, and four sculpted thank-you ornaments.",
+    "Open the gingerbread house and meet the Droid Express cookie crew. Four working keepsakes from the railway wait by the fire.",
 };
 
 export default function FinaleStopPage() {

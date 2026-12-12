@@ -189,4 +189,4 @@ export const MIN_FREQ = 88.0;
 export const MAX_FREQ = 108.0;
 
 export const OFFICIAL_STOP_R_URL = "https://factory.com/guildmas/stops/r";
-export const OFFICIAL_REPLAY_URL = "https://x.com/i/broadcasts/2VNjNrvWAnWQZX";
+export const OFFICIAL_REPLAY_URL = "https://x.com/FactoryDevs/status/2128170906933731677";

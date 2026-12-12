@@ -38,10 +38,7 @@ const BRAND_SOUND_SEEDS: Record<OrnamentBrand, number> = {
   omarchy: 3,
 };
 
-const ORNAMENT_SPOTLIGHTS: Record<
-  OrnamentBrand,
-  { title: string; tag: string; detail: string }
-> = {
+const ORNAMENT_SPOTLIGHTS: Record<OrnamentBrand, { title: string; tag: string; detail: string }> = {
   vercel: {
     title: "Vercel",
     tag: "Obsidian Pyramid Finial",
@@ -100,6 +97,11 @@ export default function Junction() {
   const [markers, setMarkers] = useState<ScreenMarker[]>([]);
   const [viewMode, setViewMode] = useState<"3d" | "map">("3d");
   const [webglFailed, setWebglFailed] = useState(false);
+  const [inside, setInside] = useState(false);
+  const [explore, setExplore] = useState(false);
+  const [ready, setReady] = useState(false);
+  const entranceRef = useRef<HTMLButtonElement>(null);
+  const exitRef = useRef<HTMLButtonElement>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [flurryActive, setFlurryActive] = useState(false);
   const [fireworksActive, setFireworksActive] = useState(false);
@@ -117,7 +119,7 @@ export default function Junction() {
     source: "tree" | "archway" | "topper";
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>(
-    "Throw the switch to match the parcel clue, click cottages or ornaments, or dispatch the Express."
+    "Choose the matching track, then dispatch the Express."
   );
   const [mapTrainBranch, setMapTrainBranch] = useState<SwitchId>("a");
   const [mapTrainPhase, setMapTrainPhase] = useState<"depot" | "outbound" | "arrived">("depot");
@@ -229,9 +231,7 @@ export default function Junction() {
             onTreeLightModeChange: (mode) => {
               const modeSeed = Object.keys(TREE_MODE_LABELS).indexOf(mode);
               getAudio().playMusicBox(Math.max(0, modeSeed));
-              setStatusMessage(
-                `Grand Tree light show shimmered to ${TREE_MODE_LABELS[mode]}!`
-              );
+              setStatusMessage(`Grand Tree light show shimmered to ${TREE_MODE_LABELS[mode]}!`);
             },
             onLocomotiveWhistle: () => {
               getAudio().playWhistle();
@@ -246,6 +246,8 @@ export default function Junction() {
           });
           sceneRef.current = handle;
           handle.setReducedMotion(prefersReducedMotion());
+          handle.setInside(inside, true);
+          setReady(true);
           handle.setSwitch(selectedSwitch);
           handle.setDelivered(delivered);
           handle.setSkyMood(skyMood);
@@ -267,6 +269,7 @@ export default function Junction() {
     return () => {
       cancelled = true;
       handle?.dispose();
+      setReady(false);
       sceneRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -340,7 +343,7 @@ export default function Junction() {
     sceneRef.current?.triggerSnowFlurry();
     getAudio().playSnowglobeWhoosh();
     setFlurryActive(true);
-    setStatusMessage("Snowglobe shaken — swirling blizzard vortex across Gingerbread Junction!");
+    setStatusMessage("A fresh flurry over Gingerbread Junction!");
     if (flurryTimerRef.current !== null) {
       window.clearTimeout(flurryTimerRef.current);
     }
@@ -378,15 +381,11 @@ export default function Junction() {
   }, [getAudio]);
 
   const handleToggleSound = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      getAudio().setEnabled(next);
-      setStatusMessage(
-        next ? "Cozy snowglobe audio enabled." : "Audio muted."
-      );
-      return next;
-    });
-  }, [getAudio]);
+    const next = !soundEnabled;
+    getAudio().setEnabled(next);
+    setStatusMessage(next ? "Village sounds enabled." : "Audio muted.");
+    setSoundEnabled(next);
+  }, [getAudio, soundEnabled]);
 
   const handleReset = useCallback(() => {
     clearTimers();
@@ -424,25 +423,28 @@ export default function Junction() {
     sceneRef.current?.startTrip(selectedSwitch, willDeliver);
 
     if (instant) {
-      const doneTimer = window.setTimeout(() => {
-        if (willDeliver) {
-          setDelivered((prev) => {
-            const next: [boolean, boolean, boolean] = [...prev];
-            next[chosenIdx] = true;
-            const total = next.filter(Boolean).length;
-            setStatusMessage(
-              total === 3
-                ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
-                : chosenRoute.deliveredNote
-            );
-            return next;
-          });
-        } else {
-          setStatusMessage(chosenRoute.wrongHint);
-        }
-        setMapTrainPhase("depot");
-        setInTransit(false);
-      }, viewMode === "map" && !reducedMotion ? 650 : 40);
+      const doneTimer = window.setTimeout(
+        () => {
+          if (willDeliver) {
+            setDelivered((prev) => {
+              const next: [boolean, boolean, boolean] = [...prev];
+              next[chosenIdx] = true;
+              const total = next.filter(Boolean).length;
+              setStatusMessage(
+                total === 3
+                  ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
+                  : chosenRoute.deliveredNote
+              );
+              return next;
+            });
+          } else {
+            setStatusMessage(chosenRoute.wrongHint);
+          }
+          setMapTrainPhase("depot");
+          setInTransit(false);
+        },
+        viewMode === "map" && !reducedMotion ? 650 : 40
+      );
       timersRef.current.push(doneTimer);
       return;
     }
@@ -450,27 +452,32 @@ export default function Junction() {
     if (willDeliver) {
       const arriveTimer = window.setTimeout(() => {
         setMapTrainPhase("arrived");
-        setStatusMessage(`Transferring ${currentConsignment.parcel} onto the ${chosenRoute.name} porch…`);
+        setStatusMessage(
+          `Transferring ${currentConsignment.parcel} onto the ${chosenRoute.name} porch…`
+        );
       }, TIMINGS.arrivalMs);
 
-      const deliverTimer = window.setTimeout(() => {
-        setDelivered((prev) => {
-          const next: [boolean, boolean, boolean] = [...prev];
-          next[chosenIdx] = true;
-          const total = next.filter(Boolean).length;
-          if (total === 3) {
-            getAudio().playFireworkPop();
-          } else {
-            getAudio().playMusicBox(chosenIdx + 1);
-          }
-          setStatusMessage(
-            total === 3
-              ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
-              : chosenRoute.deliveredNote
-          );
-          return next;
-        });
-      }, TIMINGS.arrivalMs + Math.round(TIMINGS.transferMs * 0.85));
+      const deliverTimer = window.setTimeout(
+        () => {
+          setDelivered((prev) => {
+            const next: [boolean, boolean, boolean] = [...prev];
+            next[chosenIdx] = true;
+            const total = next.filter(Boolean).length;
+            if (total === 3) {
+              getAudio().playFireworkPop();
+            } else {
+              getAudio().playMusicBox(chosenIdx + 1);
+            }
+            setStatusMessage(
+              total === 3
+                ? "All 3 parcels delivered! Golden fireworks, aurora, and the Grand Village Tree light up the valley!"
+                : chosenRoute.deliveredNote
+            );
+            return next;
+          });
+        },
+        TIMINGS.arrivalMs + Math.round(TIMINGS.transferMs * 0.85)
+      );
 
       const finishTimer = window.setTimeout(() => {
         setMapTrainPhase("depot");
@@ -479,9 +486,12 @@ export default function Junction() {
 
       timersRef.current.push(arriveTimer, deliverTimer, finishTimer);
     } else {
-      const wrongTimer = window.setTimeout(() => {
-        setStatusMessage(chosenRoute.wrongHint);
-      }, Math.round(TIMINGS.tripMs * 0.52));
+      const wrongTimer = window.setTimeout(
+        () => {
+          setStatusMessage(chosenRoute.wrongHint);
+        },
+        Math.round(TIMINGS.tripMs * 0.52)
+      );
 
       const finishTimer = window.setTimeout(() => {
         setMapTrainPhase("depot");
@@ -504,54 +514,72 @@ export default function Junction() {
 
   const handleToggleView = useCallback(() => {
     if (webglFailed) return;
+    setSpotlight(null);
+    setExplore(false);
+    setActivePreset("overview");
     setViewMode((prev) => (prev === "3d" ? "map" : "3d"));
     requestAnimationFrame(() => viewToggleRef.current?.focus());
   }, [webglFailed]);
 
+  const exterior = !inside && viewMode === "3d" && !webglFailed;
+  function visit(value: boolean) {
+    sceneRef.current?.setInside(value);
+    setInside(value);
+    setExplore(false);
+    setSpotlight(null);
+    requestAnimationFrame(() => (value ? exitRef : entranceRef).current?.focus({ preventScroll: true }));
+  }
+
   return (
     <section
       className={styles.world}
+      data-exterior={exterior}
+      data-ready={ready}
       aria-label="Stop O: Gingerbread Junction"
       data-mode={viewMode}
       data-finale={allDelivered ? "true" : "false"}
       data-flurry={flurryActive ? "true" : "false"}
     >
-      {/* Full 100vw x 100vh Edge-to-Edge 3D Village World or Accessible SVG Track Map */}
       {viewMode === "3d" && !webglFailed ? (
         <>
           <div
             ref={stageRef}
             className={styles.canvasHost}
-            aria-label="Interactive 3D Gingerbread Village world. Drag to orbit, scroll to zoom, click buildings or ornaments to interact."
+            aria-label={
+              exterior
+                ? "Gingerbread village under glass, with a working clockwork train"
+                : "Interactive 3D Gingerbread Village world. Drag to orbit, scroll to zoom, click buildings or ornaments to interact."
+            }
           />
 
-          <div className={styles.pinLayer}>
-            {activePreset !== "tree" && activePreset !== "cab" && markers.map((m) => {
-              const idx = routeIndexById(m.id);
-              const route = ROUTES[idx];
-              const isSelected = selectedSwitch === m.id;
-              const isDone = delivered[idx];
-              if (!m.visible) return null;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={styles.pin}
-                  data-selected={isSelected ? "true" : "false"}
-                  data-delivered={isDone ? "true" : "false"}
-                  style={{
-                    transform: `translate(${Math.round(m.x)}px, ${Math.round(m.y)}px) translate(-50%, -50%)`,
-                    ["--pin-accent" as string]: route.accent,
-                  }}
-                  onClick={() => handlePinClick(m.id)}
-                  disabled={inTransit}
-                  aria-label={`Select Track ${m.code}: ${route.name}${isDone ? " (delivered)" : ""}`}
-                >
-                  <span className={styles.pinCode}>{isDone ? "✓" : m.code}</span>
-                  <span className={styles.pinLabel}>{route.shortName}</span>
-                </button>
-              );
-            })}
+          <div className={styles.pinLayer} hidden={exterior}>
+            {!explore &&
+              !inTransit &&
+              activePreset === "overview" &&
+              markers.map((m) => {
+                const idx = routeIndexById(m.id);
+                const route = ROUTES[idx];
+                const isSelected = selectedSwitch === m.id;
+                const isDone = delivered[idx];
+                if (!m.visible) return null;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={styles.pin}
+                    data-selected={isSelected ? "true" : "false"}
+                    data-delivered={isDone ? "true" : "false"}
+                    style={{
+                      transform: `translate(${Math.round(m.x)}px, ${Math.round(m.y)}px) translate(-50%, -50%)`,
+                    }}
+                    onClick={() => handlePinClick(m.id)}
+                    disabled={inTransit}
+                    aria-label={`Select Track ${m.code}: ${route.name}${isDone ? " (delivered)" : ""}`}
+                  >
+                    <span className={styles.pinCode}>{isDone ? "✓" : m.code}</span>
+                  </button>
+                );
+              })}
           </div>
         </>
       ) : (
@@ -568,232 +596,223 @@ export default function Junction() {
         />
       )}
 
-      {/* TOP-LEFT FLOATING PILL (below global floating nav) */}
-      <div className={styles.hudTopLeft}>
-        <div className={styles.titlePill}>
-          <div className={styles.titleMeta}>
-            <span className={styles.kicker}>Stop O</span>
-            <span className={styles.badge} data-complete={allDelivered ? "true" : "false"}>
-              {allDelivered ? "3/3 Delivered · Finale!" : `${deliveredCount}/3 Delivered`}
-            </span>
-          </div>
-          <h1 className={styles.title}>Gingerbread Junction</h1>
-        </div>
-        <div className={styles.topActionRow}>
-          <button
-            ref={viewToggleRef}
-            type="button"
-            className={styles.mapToggleBtn}
-            onClick={handleToggleView}
-            disabled={webglFailed}
-            aria-pressed={viewMode === "map"}
-          >
-            {webglFailed ? "Track Map · 3D Unavailable" : viewMode === "3d" ? "Track Map" : "3D World"}
-          </button>
-          <button
-            type="button"
-            className={styles.soundToggleBtn}
-            data-active={soundEnabled ? "true" : "false"}
-            onClick={handleToggleSound}
-            aria-pressed={soundEnabled}
-            aria-label={soundEnabled ? "Mute snowglobe sound effects" : "Enable cozy snowglobe sound effects"}
-          >
-            {soundEnabled ? "Sound: On" : "Sound: Off"}
-          </button>
-        </div>
-      </div>
-
-      {/* TOP-RIGHT INTERACTION HINT + ORNAMENT SPOTLIGHT GIFT-TAG */}
-      <div className={styles.hudTopRight}>
-        {viewMode === "3d" && !webglFailed && (
-          <div className={styles.hintPill}>
-            Drag to orbit · Click cottages, tree, snowman, train &amp; switch
-          </div>
-        )}
-
-        {spotlight && (
-          <aside
-            className={styles.spotlightCard}
-            role="note"
-            aria-label={`${ORNAMENT_SPOTLIGHTS[spotlight.brand].title} ornament gift tag`}
-          >
-            <div className={styles.spotlightThumb} aria-hidden="true">
-              <BrandOrnament
-                brand={spotlight.brand}
-                size={42}
-                stringHeight={8}
-                showTagOnHover={false}
-              />
-            </div>
-            <div className={styles.spotlightCopy}>
-              <div className={styles.spotlightHeader}>
-                <strong className={styles.spotlightTitle}>
-                  {ORNAMENT_SPOTLIGHTS[spotlight.brand].title}
-                </strong>
-                <span className={styles.spotlightTag}>
-                  {ORNAMENT_SPOTLIGHTS[spotlight.brand].tag}
-                </span>
-              </div>
-              <p className={styles.spotlightDetail}>
-                {ORNAMENT_SPOTLIGHTS[spotlight.brand].detail}
-              </p>
-            </div>
+      {exterior ? (
+        <div className={styles.invitation}>
+          <h1 className="rail-title">
+            Gingerbread
+            <br />
+            Junction
+          </h1>
+          <div className={styles.inviteActions}>
             <button
               type="button"
-              className={styles.spotlightClose}
-              onClick={() => setSpotlight(null)}
-              aria-label="Close ornament note"
+              className="rail-action"
+              ref={entranceRef}
+              onClick={() => visit(true)}
+              disabled={!ready}
             >
-              ×
+              {ready ? "Enter village" : "Winding up…"}
             </button>
-          </aside>
-        )}
-      </div>
-
-      {/* BOTTOM-LEFT: SNOWGLOBE TOY BAR + CAMERA PRESETS */}
-      <div className={styles.hudBottomLeft}>
-        <div className={styles.toyBar} role="group" aria-label="Snowglobe interactive controls">
-          <button
-            type="button"
-            className={styles.snowglobeBtn}
-            data-active={flurryActive ? "true" : "false"}
-            onClick={handleSnowFlurry}
-            aria-label="Shake snowglobe to trigger a swirling winter flurry"
-          >
-            <span aria-hidden="true">❄</span>
-            <span>{flurryActive ? "Swirling…" : "Shake Snowglobe"}</span>
-          </button>
-
-          {viewMode === "3d" && !webglFailed && (
-            <>
-              <button
-                type="button"
-                className={styles.toyBtn}
-                onClick={handleCycleSkyMood}
-                aria-label={`Cycle sky mood, currently ${SKY_MOOD_LABELS[skyMood].full}`}
-              >
-                <span aria-hidden="true">✦</span>
-                <span>Sky: {SKY_MOOD_LABELS[skyMood].short}</span>
-              </button>
-
-              <button
-                type="button"
-                className={styles.toyBtn}
-                data-active={fireworksActive ? "true" : "false"}
-                onClick={handleFireworks}
-                aria-label="Launch festive aerial fireworks over the alpine peaks"
-              >
-                <span aria-hidden="true">✺</span>
-                <span>Fireworks</span>
-              </button>
-
-              <button
-                type="button"
-                className={styles.toyBtn}
-                onClick={handleWhistle}
-                aria-label="Sound the locomotive brass steam whistle"
-              >
-                <span aria-hidden="true">♪</span>
-                <span>Whistle</span>
-              </button>
-            </>
-          )}
-        </div>
-
-        {viewMode === "3d" && !webglFailed && (
-          <div className={styles.presetPillBar} role="group" aria-label="Camera views">
-            {CAMERA_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={styles.presetBtn}
-                data-active={activePreset === preset.id ? "true" : "false"}
-                aria-pressed={activePreset === preset.id}
-                onClick={() => handleCameraPreset(preset.id)}
-              >
-                {preset.shortLabel}
-              </button>
-            ))}
+            <button
+              type="button"
+              className="rail-secondary"
+              onClick={handleSnowFlurry}
+              disabled={!ready}
+              aria-label="Shake snow globe"
+            >
+              {flurryActive ? "Snowing…" : "Shake"}
+            </button>
           </div>
-        )}
-      </div>
-
-      {/* BOTTOM-RIGHT: SLEEK FLOATING DELIVERY WAYBILL */}
-      <div className={styles.hudBottomRight}>
-        <div className={styles.waybillCard}>
-          <div className={styles.waybillHeader}>
-            {allDelivered ? (
-              <span className={styles.finaleKicker}>Christmas Finale · All 3 Delivered</span>
+        </div>
+      ) : (
+        <>
+          <div className={styles.topbar}>
+            {viewMode === "3d" ? (
+              <button ref={exitRef} className="rail-secondary" onClick={() => visit(false)}>
+                Back to globe
+              </button>
             ) : (
-              <span className={styles.parcelKicker}>
-                Parcel {deliveredCount + 1} of 3 · {currentConsignment?.parcel}
-              </span>
+              <h1 className="rail-title">Track map</h1>
             )}
-            <button
-              type="button"
-              className={styles.resetMiniBtn}
-              onClick={handleReset}
-              aria-label="Reset deliveries"
-            >
-              Reset
-            </button>
-          </div>
-
-          <p className={styles.clueText}>
-            {allDelivered
-              ? "Fireworks dance above the aurora as every cottage and the Grand Village Tree glow!"
-              : currentConsignment?.clue}
-          </p>
-
-          <p className={styles.statusLine} role="status" aria-live="polite">
-            {statusMessage}
-          </p>
-
-          <div className={styles.switchRow} role="radiogroup" aria-label="Track switches">
-            {ROUTES.map((route, idx) => {
-              const isSelected = selectedSwitch === route.id;
-              const isDone = delivered[idx];
-              return (
+            <div className={styles.tools}>
+              <button
+                type="button"
+                ref={viewToggleRef}
+                onClick={handleToggleView}
+                disabled={webglFailed}
+                aria-pressed={viewMode === "map"}
+              >
+                {webglFailed ? "3D unavailable" : viewMode === "3d" ? "Track Map" : "3D World"}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleSound}
+                aria-pressed={soundEnabled}
+                aria-label={
+                  soundEnabled ? "Mute snowglobe sound effects" : "Enable cozy snowglobe sound effects"
+                }
+              >
+                Sound {soundEnabled ? "on" : "off"}
+              </button>
+              {viewMode === "3d" && (
                 <button
-                  key={route.id}
                   type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  disabled={inTransit}
-                  className={styles.switchBtn}
-                  data-selected={isSelected ? "true" : "false"}
-                  data-delivered={isDone ? "true" : "false"}
-                  style={{ ["--route-accent" as string]: route.accent }}
-                  onClick={() => handleSelectSwitch(route.id)}
+                  aria-expanded={explore}
+                  aria-controls="village-controls"
+                  onClick={() => {
+                    setExplore(!explore);
+                    if (!inTransit)
+                      setStatusMessage(
+                        explore
+                          ? "Choose the matching track, then dispatch the Express."
+                          : "Drag to orbit. Tap the village, train or tree to play."
+                      );
+                  }}
                 >
-                  <span className={styles.switchDot} aria-hidden="true" />
-                  <span className={styles.switchCode}>{route.code}</span>
-                  <span className={styles.switchName}>{route.shortName}</span>
-                  {isDone && (
-                    <span className={styles.switchCheck} aria-label="Delivered">
-                      ✓
-                    </span>
-                  )}
+                  {explore ? "Deliveries" : "Explore"}
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
-          <button
-            type="button"
-            className={styles.dispatchBtn}
-            onClick={handleDispatch}
-            disabled={inTransit}
-            data-complete={allDelivered ? "true" : "false"}
-          >
-            {inTransit
-              ? "Express In Transit…"
-              : allDelivered
-                ? "Replay Night Shift"
-                : `Dispatch Express · Track ${routeById(selectedSwitch).code}`}
-          </button>
-        </div>
-      </div>
+          {spotlight && viewMode === "3d" && (
+            <aside
+              className={styles.spotlightCard}
+              role="note"
+              aria-label={`${ORNAMENT_SPOTLIGHTS[spotlight.brand].title} ornament gift tag`}
+            >
+              <BrandOrnament brand={spotlight.brand} size={42} stringHeight={8} showTagOnHover={false} />
+              <div>
+                <strong>{ORNAMENT_SPOTLIGHTS[spotlight.brand].title}</strong>
+                <em>{ORNAMENT_SPOTLIGHTS[spotlight.brand].tag}</em>
+                <p>{ORNAMENT_SPOTLIGHTS[spotlight.brand].detail}</p>
+              </div>
+              <button type="button" onClick={() => setSpotlight(null)} aria-label="Close ornament note">
+                ×
+              </button>
+            </aside>
+          )}
+
+          <div className={styles.footer} id="village-controls">
+            {explore && viewMode === "3d" ? (
+              <div className={styles.explore}>
+                <div className={styles.options} role="group" aria-label="Camera views">
+                  {CAMERA_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      aria-pressed={activePreset === preset.id}
+                      aria-label={preset.label}
+                      onClick={() => handleCameraPreset(preset.id)}
+                    >
+                      {preset.id === "tree" ? "Tree" : preset.shortLabel}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.options} role="group" aria-label="Snowglobe interactive controls">
+                  <button onClick={handleSnowFlurry} aria-label="Shake snowglobe">
+                    {flurryActive ? "Snowing…" : "Shake"}
+                  </button>
+                  <button
+                    onClick={handleCycleSkyMood}
+                    aria-label={`Cycle sky mood, currently ${SKY_MOOD_LABELS[skyMood].full}`}
+                  >
+                    {SKY_MOOD_LABELS[skyMood].short}
+                  </button>
+                  <button onClick={handleFireworks} aria-pressed={fireworksActive}>
+                    Fireworks
+                  </button>
+                  <button onClick={handleWhistle}>Whistle</button>
+                  <button onClick={() => sceneRef.current?.playSnowman()}>Snowman</button>
+                  <button onClick={() => sceneRef.current?.cycleTreeLightMode()}>Tree lights</button>
+                </div>
+                {activePreset === "tree" && (
+                  <div className={styles.options} role="group" aria-label="Ornament gift tags">
+                    {(Object.keys(ORNAMENT_SPOTLIGHTS) as OrnamentBrand[]).map((brand) => (
+                      <button
+                        key={brand}
+                        onClick={() => {
+                          sceneRef.current?.triggerOrnamentSpotlight(brand);
+                          showOrnamentSpotlight(brand, "tree");
+                          getAudio().playMusicBox(BRAND_SOUND_SEEDS[brand]);
+                        }}
+                        aria-label={`${ORNAMENT_SPOTLIGHTS[brand].title} ornament`}
+                      >
+                        {brand === "e2e" ? "E2E" : ORNAMENT_SPOTLIGHTS[brand].title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className={styles.waybill}>
+                <div className={styles.manifest}>
+                  <div className={styles.parcel}>
+                    <span>{deliveredCount}/3 delivered</span>
+                    {!allDelivered && (
+                      <button onClick={handleReset} aria-label="Reset deliveries">
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <h2>{allDelivered ? "Every parcel delivered!" : currentConsignment?.parcel}</h2>
+                  <p>
+                    {allDelivered
+                      ? "The Night Shift is complete. Merry Christmas!"
+                      : currentConsignment?.clue}
+                  </p>
+                </div>
+                {!allDelivered && (
+                  <div className={styles.switchRow} role="radiogroup" aria-label="Track switches">
+                    {ROUTES.map((route, idx) => (
+                      <button
+                        key={route.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedSwitch === route.id}
+                        aria-label={`Track ${route.code}: ${route.name}${delivered[idx] ? " (delivered)" : ""}`}
+                        tabIndex={selectedSwitch === route.id ? 0 : -1}
+                        disabled={inTransit}
+                        data-delivered={delivered[idx]}
+                        onKeyDown={(e) => {
+                          const direction = ["ArrowRight", "ArrowDown"].includes(e.key)
+                            ? 1
+                            : ["ArrowLeft", "ArrowUp"].includes(e.key)
+                              ? -1
+                              : 0;
+                          if (!direction) return;
+                          e.preventDefault();
+                          const next = (idx + direction + ROUTES.length) % ROUTES.length;
+                          handleSelectSwitch(ROUTES[next].id);
+                          e.currentTarget.parentElement?.querySelectorAll("button")[next].focus();
+                        }}
+                        onClick={() => handleSelectSwitch(route.id)}
+                      >
+                        <span>{delivered[idx] ? "✓" : route.code}</span>
+                        {route.shortName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="rail-action"
+                  onClick={handleDispatch}
+                  disabled={inTransit}
+                >
+                  {inTransit
+                    ? "Express in transit…"
+                    : allDelivered
+                      ? "Replay Night Shift"
+                      : `Dispatch Express · ${routeById(selectedSwitch).code}`}
+                </button>
+              </div>
+            )}
+            <p className={styles.statusLine} role="status" aria-live="polite">
+              {statusMessage}
+            </p>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -870,21 +889,53 @@ function TrackMapFallback({
         )}
 
         <ellipse cx="500" cy="292" rx="395" ry="205" fill="#2a1910" stroke="#d8a852" strokeWidth="4" />
-        <ellipse cx="500" cy="286" rx="374" ry="188" fill="url(#map-snow)" stroke="#4c6b78" strokeWidth="1.5" />
-        <ellipse cx="325" cy="176" rx="68" ry="34" fill="#1e4d60" stroke="#9ec4d4" strokeOpacity="0.45" strokeWidth="2" />
+        <ellipse
+          cx="500"
+          cy="286"
+          rx="374"
+          ry="188"
+          fill="url(#map-snow)"
+          stroke="#4c6b78"
+          strokeWidth="1.5"
+        />
+        <ellipse
+          cx="325"
+          cy="176"
+          rx="68"
+          ry="34"
+          fill="#1e4d60"
+          stroke="#9ec4d4"
+          strokeOpacity="0.45"
+          strokeWidth="2"
+        />
 
         <g fill="none" strokeLinecap="round">
           <path d="M 500 468 L 500 356 Q 470 306 238 265" stroke="#48616c" strokeWidth="10" />
           <path d="M 500 468 L 500 356 Q 585 275 645 156" stroke="#48616c" strokeWidth="10" />
           <path d="M 500 468 L 500 356 Q 595 322 752 292" stroke="#48616c" strokeWidth="10" />
           {selectedSwitch === "a" && (
-            <path d="M 500 468 L 500 356 Q 470 306 238 265" stroke="#f5b75a" strokeWidth="4.5" strokeDasharray="10 6" />
+            <path
+              d="M 500 468 L 500 356 Q 470 306 238 265"
+              stroke="#f5b75a"
+              strokeWidth="4.5"
+              strokeDasharray="10 6"
+            />
           )}
           {selectedSwitch === "b" && (
-            <path d="M 500 468 L 500 356 Q 585 275 645 156" stroke="#f5b75a" strokeWidth="4.5" strokeDasharray="10 6" />
+            <path
+              d="M 500 468 L 500 356 Q 585 275 645 156"
+              stroke="#f5b75a"
+              strokeWidth="4.5"
+              strokeDasharray="10 6"
+            />
           )}
           {selectedSwitch === "c" && (
-            <path d="M 500 468 L 500 356 Q 595 322 752 292" stroke="#f5b75a" strokeWidth="4.5" strokeDasharray="10 6" />
+            <path
+              d="M 500 468 L 500 356 Q 595 322 752 292"
+              stroke="#f5b75a"
+              strokeWidth="4.5"
+              strokeDasharray="10 6"
+            />
           )}
         </g>
 
@@ -895,7 +946,13 @@ function TrackMapFallback({
           [595, 215],
         ].map(([lx, ly], i) => (
           <g key={i} data-lamp-lit={allDelivered ? "true" : "false"}>
-            <circle cx={lx} cy={ly} r={allDelivered ? 30 : 16} fill="url(#lamp-halo)" opacity={allDelivered ? 0.95 : 0.45} />
+            <circle
+              cx={lx}
+              cy={ly}
+              r={allDelivered ? 30 : 16}
+              fill="url(#lamp-halo)"
+              opacity={allDelivered ? 0.95 : 0.45}
+            />
             <circle cx={lx} cy={ly} r="4.5" fill="#ffe79e" />
           </g>
         ))}
@@ -910,7 +967,16 @@ function TrackMapFallback({
             <polygon points="-14,-18 -9,-9 -19,-9" fill="#f4f7fa" stroke="#0a0d10" strokeWidth="1" />
             <circle cx="14" cy="-14" r="5" fill="#f07c2e" stroke="#f3c46b" strokeWidth="1.2" />
             <circle cx="-16" cy="8" r="5.5" fill="#104e3b" stroke="#74e8b6" strokeWidth="1.4" />
-            <rect x="10" y="3" width="10" height="10" rx="1.5" fill="#94c973" stroke="#121614" strokeWidth="1.2" />
+            <rect
+              x="10"
+              y="3"
+              width="10"
+              height="10"
+              rx="1.5"
+              fill="#94c973"
+              stroke="#121614"
+              strokeWidth="1.2"
+            />
           </g>
         </g>
 
@@ -935,7 +1001,14 @@ function TrackMapFallback({
                 stroke={isSel ? "#f5b75a" : isDone ? "#8ee4b8" : "#6a808a"}
                 strokeWidth={isSel ? 3.5 : 2}
               />
-              <text y="6" textAnchor="middle" fill="#f6efe2" fontWeight="700" fontSize="18" fontFamily="var(--mono)">
+              <text
+                y="6"
+                textAnchor="middle"
+                fill="#f6efe2"
+                fontWeight="700"
+                fontSize="18"
+                fontFamily="var(--mono)"
+              >
                 {isDone ? "✓" : route.code}
               </text>
               <text y="45" textAnchor="middle" fill="#f6efe2" fontSize="13" fontWeight="600">
@@ -945,7 +1018,13 @@ function TrackMapFallback({
           );
         })}
 
-        <path d="M 462 414 Q 500 392 538 414" fill="none" stroke="#d8a852" strokeWidth="5" strokeLinecap="round" />
+        <path
+          d="M 462 414 Q 500 392 538 414"
+          fill="none"
+          stroke="#d8a852"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
 
         <g transform={`translate(${trainPos.x}, ${trainPos.y})`}>
           <circle r="15" fill="#a2202f" stroke="#f3c46b" strokeWidth="2.5" />

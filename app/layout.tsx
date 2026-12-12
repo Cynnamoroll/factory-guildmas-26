@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
@@ -33,7 +33,12 @@ export const metadata: Metadata = {
     template: "%s | Droid Express: Night Shift",
   },
   description:
-    "Five immersive 3D Christmas railway worlds on the Droid Express: Alpine Midnight Express, Midnight Dispatch, Radio Car, Gingerbread Junction, and Last Parcel.",
+    "Ride the Droid Express through five Guildmas stops: ’Twas the Night Automation, Livestream, Gingerbread Village, Backlog and the Crew reveal at Gingerbread Hearth.",
+};
+
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: "#06111b",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -98,14 +103,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   </defs>
                 </svg>
               </span>
-              <span className="site-brand-copy">
-                <strong>Droid Express</strong>
-                <small>Night Shift</small>
-              </span>
+              <span className="site-brand-copy">Droid Express</span>
             </Link>
-
-            <span className="site-header-divider" aria-hidden="true" />
-
             <StationNav />
           </div>
         </header>

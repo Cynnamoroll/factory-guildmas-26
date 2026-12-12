@@ -4,7 +4,7 @@ import Radio from "./radio";
 export const metadata: Metadata = {
   title: "Radio Car",
   description:
-    "Interactive 3D Victorian Christmas Pullman sleeper carriage with a glowing vacuum-tube shortwave radio, hanging brand ornaments, aurora alpine vista, and official Stop R replay links.",
+    "Watch the Factory Guildmas livestream replay for Stop R, or tune the Radio Car’s walnut receiver to five Christmas carols as the snowy Alps glide by.",
 };
 
 export default function RadioCarPage() {

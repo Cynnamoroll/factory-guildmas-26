@@ -1,540 +1,151 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import {
-  ORNAMENT_GIFT_TAGS,
-  type BrandOrnamentKind,
-} from "../../components/three-ornaments";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ORNAMENT_GIFT_TAGS, type BrandOrnamentKind } from "../../components/three-ornaments";
+import { crew, type Role } from "./crew";
 import { FinaleAudio } from "./finale-audio";
-import type {
-  ExhibitId,
-  GingerbreadSceneHandle,
-  SceneMode,
-} from "./gingerbread-scene";
+import type { GingerbreadSceneHandle, View } from "./gingerbread-scene";
 import styles from "./finale.module.css";
 
-interface KeepsakeInfo {
-  id: "stop-d" | "stop-r" | "stop-o" | "stop-i";
-  code: string;
-  title: string;
-  subtitle: string;
-  href: string;
-  description: string;
-  actionLabel: string;
-}
-
-const KEEPSAKES: Record<KeepsakeInfo["id"], KeepsakeInfo> = {
-  "stop-d": {
-    id: "stop-d",
-    code: "STOP D · DAY 1",
-    title: "Midnight Dispatch",
-    subtitle: "214 Merged PRs · 1,699 Stale Issues",
-    href: "/stops/d",
-    description:
-      "The conductor's desk holds the brass telegraph key, glowing signal lantern, and open ledger from the first midnight shift.",
-    actionLabel: "Tap Telegraph",
-  },
-  "stop-r": {
-    id: "stop-r",
-    code: "STOP R · DAY 2",
-    title: "Radio Car",
-    subtitle: "Warm Cathedral Tube Receiver",
-    href: "/stops/r",
-    description:
-      "Tucked beside the frosted bay window, this glowing walnut tube radio sweeps softly across the winter night bands.",
-    actionLabel: "Sweep Dial",
-  },
-  "stop-o": {
-    id: "stop-o",
-    code: "STOP O · DAY 3",
-    title: "Gingerbread Junction",
-    subtitle: "Illuminated 3D Glass Snow Globe",
-    href: "/stops/o",
-    description:
-      "A gleaming glass snow globe on the hearthside table holds the miniature snowy village, Grand Christmas Tree, and circling steam train.",
-    actionLabel: "Shake Snow Globe",
-  },
-  "stop-i": {
-    id: "stop-i",
-    code: "STOP I · DAY 4",
-    title: "Last Parcel",
-    subtitle: "Bay 05 · Omarchy #16481",
-    href: "/stops/i",
-    description:
-      "Kraft-wrapped in crimson velvet ribbon and stamped with a gold-rimmed wax seal right beside the crackling cottage hearth.",
-    actionLabel: "Sparkle Wax Seal",
-  },
+const stops = {
+  dispatch: { name:"Midnight Dispatch", role:"Lantern conductor", line:"Pip counts the night’s work: 214 merged PRs and 1,699 stale issues.", action:"Tap telegraph", response:"Dash, dot, dot. D for Dispatch.", href:"/stops/d" },
+  radio: { name:"Radio Car", role:"Livestream operator", line:"Clove listens for the broadcast between carols on the walnut radio.", action:"Sweep dial", response:"The needle sweeps the carol band.", href:"/stops/r" },
+  village: { name:"Gingerbread Junction", role:"Village baker", line:"Nutmeg baked a whole railway village to fit beneath the glass.", action:"Shake globe", response:"A flurry over the village.", href:"/stops/o" },
+  parcel: { name:"Last Parcel", role:"Backlog courier", line:"Ginger wraps a local patch for Omarchy #16481. It hasn’t landed upstream.", action:"Sparkle seal", response:"A glint of gold on the wax seal.", href:"/stops/i" },
 };
-
-const ORNAMENT_INDEX: Record<BrandOrnamentKind, number> = {
-  vercel: 0,
-  factory: 1,
-  e2e: 2,
-  omarchy: 3,
-};
+const brands = Object.keys(ORNAMENT_GIFT_TAGS) as BrandOrnamentKind[];
+const official = <a className={styles.official} href="https://factory.com/guildmas/stops/d2" target="_blank" rel="noreferrer">Crew reveal ↗</a>;
 
 export default function GingerbreadFinale() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sceneRef = useRef<GingerbreadSceneHandle | undefined>(undefined);
-  const audioRef = useRef<FinaleAudio | null>(null);
-  const whisperTimerRef = useRef<number | undefined>(undefined);
-  const ornamentTimerRef = useRef<number | undefined>(undefined);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<GingerbreadSceneHandle | null>(null);
+  const sound = useRef<FinaleAudio | null>(null);
+  const current = useRef<View>("exterior");
+  const [view,setView] = useState<View>("exterior");
+  const [ready,setReady] = useState(false);
+  const [failed,setFailed] = useState(false);
+  const [enabled,setEnabled] = useState(false);
+  const [feedback,setFeedback] = useState(false);
+  const timeout = useRef<number | undefined>(undefined);
+  const choose = useCallback((next:View)=>{
+    const audio=sound.current;
+    if(!scene.current || !audio) return;
+    const prior=current.current;
+    current.current=next;
+    setView(next);
+    scene.current.select(next);
+    clearTimeout(timeout.current);
+    setFeedback(next===prior && next in stops);
+    if(next===prior) timeout.current=window.setTimeout(()=>setFeedback(false),2100);
+    if(next==="exterior" || prior==="exterior"){
+      audio.setIndoors(next!=="exterior");
+      audio.playDoorTransition(next!=="exterior");
+    } else if(next==="dispatch") audio.playTelegraphTap();
+    else if(next==="radio") audio.playRadioCarolChord();
+    else if(next==="village") audio.playSnowGlobeShake();
+    else if(next==="parcel") audio.playParcelSparkle();
+    else if(next!=="interior") audio.playOrnamentChime(brands.indexOf(next));
+  },[]);
 
-  const [webglReady, setWebglReady] = useState(false);
-  const [webglFailed, setWebglFailed] = useState(false);
-  const [mode, setMode] = useState<SceneMode>("exterior");
-  const [activeExhibit, setActiveExhibit] = useState<ExhibitId | null>("overview");
-  const [selectedKeepsake, setSelectedKeepsake] = useState<KeepsakeInfo["id"] | null>(null);
-  const [activeOrnament, setActiveOrnament] = useState<BrandOrnamentKind | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(false);
-  const [hoverLabel, setHoverLabel] = useState<string | null>(null);
-  const [whisper, setWhisper] = useState<string | null>(null);
-
-  function showWhisper(message: string) {
-    setWhisper(message);
-    if (whisperTimerRef.current !== undefined) {
-      window.clearTimeout(whisperTimerRef.current);
-    }
-    whisperTimerRef.current = window.setTimeout(() => {
-      whisperTimerRef.current = undefined;
-      setWhisper(null);
-    }, 3600);
-  }
-
-  function showOrnamentTag(brand: BrandOrnamentKind) {
-    setActiveOrnament(brand);
-    if (ornamentTimerRef.current !== undefined) {
-      window.clearTimeout(ornamentTimerRef.current);
-    }
-    ornamentTimerRef.current = window.setTimeout(() => {
-      ornamentTimerRef.current = undefined;
-      setActiveOrnament(null);
-    }, 5200);
-  }
-
-  useEffect(() => {
-    let active = true;
-    const element = canvasRef.current;
-    if (!element) return;
-
-    const audio = new FinaleAudio();
-    audioRef.current = audio;
-
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-    void import("./gingerbread-scene")
-      .then(({ mountGingerbreadScene }) => {
-        if (!active) return;
-        const handle = mountGingerbreadScene(element, {
-          initialReducedMotion: motionQuery.matches,
-          onModeChange: (nextMode) => {
-            if (!active) return;
-            setMode(nextMode);
-            audio.setIndoors(nextMode === "interior" || nextMode === "entering");
-            if (nextMode === "interior") {
-              setActiveExhibit("overview");
-              showWhisper(
-                "Welcome inside! Click any keepsake, the snow globe, or the mantel ornaments.",
-              );
-            } else if (nextMode === "exterior") {
-              setSelectedKeepsake(null);
-              setActiveOrnament(null);
-              setActiveExhibit(null);
-            }
-          },
-          onExhibitSelect: (id) => {
-            if (!active) return;
-            setActiveExhibit(id ?? "overview");
-            if (
-              id === "stop-d" ||
-              id === "stop-r" ||
-              id === "stop-o" ||
-              id === "stop-i"
-            ) {
-              setSelectedKeepsake(id);
-            } else {
-              setSelectedKeepsake(null);
-            }
-          },
-          onOrnamentClick: (brand) => {
-            if (!active) return;
-            audio.playOrnamentChime(ORNAMENT_INDEX[brand]);
-            showOrnamentTag(brand);
-          },
-          onDoorTransition: (entering) => {
-            if (!active) return;
-            audio.playDoorTransition(entering);
-            if (entering) {
-              showWhisper("Swinging open the gingerbread door...");
-            }
-          },
-          onSnowGlobeShake: () => {
-            if (!active) return;
-            audio.playSnowGlobeShake();
-            showWhisper(
-              "A sparkling blizzard swirls inside the Stop O snow globe!",
-            );
-          },
-          onTelegraphTap: () => {
-            if (!active) return;
-            audio.playTelegraphTap();
-            showWhisper("Brass telegraph taps out Stop D · Midnight Dispatch.");
-          },
-          onRadioSweep: () => {
-            if (!active) return;
-            audio.playRadioCarolChord();
-            showWhisper("Vintage tube radio sweeps warmly across the winter dial.");
-          },
-          onParcelSparkle: () => {
-            if (!active) return;
-            audio.playParcelSparkle();
-            showWhisper("Golden hearth sparkles pop from the Omarchy #16481 wax seal!");
-          },
-          onHoverChange: (label) => {
-            if (active) setHoverLabel(label);
-          },
-          onUserOrbit: () => {
-            if (active) setActiveExhibit(null);
-          },
-        });
-
-        sceneRef.current = handle;
-        if (handle) {
-          setWebglReady(true);
-          setWebglFailed(false);
-        } else {
-          setWebglReady(false);
-          setWebglFailed(true);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setWebglReady(false);
-          setWebglFailed(true);
-        }
-      });
-
-    const onMotionChange = () => {
-      sceneRef.current?.setReducedMotion(motionQuery.matches);
+  useEffect(()=>{
+    let active=true;
+    const element=canvas.current!;
+    sound.current=new FinaleAudio();
+    const fail=()=>{
+      if(!active) return;
+      scene.current?.dispose();
+      scene.current=null;
+      sound.current?.dispose();
+      setFailed(true);
     };
-
-    const onContextLost = () => {
-      sceneRef.current?.dispose();
-      sceneRef.current = undefined;
-      setWebglReady(false);
-      setWebglFailed(true);
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSelectedKeepsake(null);
-        setActiveOrnament(null);
+    void import("./gingerbread-scene").then(({mountGingerbreadScene})=>{
+      if(!active) return;
+      if(!element.getContext("webgl2",{antialias:true})) return fail();
+      scene.current=mountGingerbreadScene(element,choose);
+      setReady(true);
+    }).catch(fail);
+    const keys=(event:KeyboardEvent)=>{
+      const key=current.current;
+      if(key==="exterior" || event.altKey || event.ctrlKey || event.metaKey) return;
+      if(event.key==="Escape") choose(key==="interior"?"exterior":"interior");
+      if(event.key==="ArrowRight" || event.key==="ArrowLeft") {
+        const list:readonly View[]=brands.includes(key as BrandOrnamentKind)?brands:crew;
+        const i=list.indexOf(key);
+        choose(list[(i+(event.key==="ArrowLeft"?-1:1)+list.length)%list.length]);
       }
     };
-
-    motionQuery.addEventListener("change", onMotionChange);
-    element.addEventListener("webglcontextlost", onContextLost);
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      active = false;
-      if (whisperTimerRef.current !== undefined) {
-        window.clearTimeout(whisperTimerRef.current);
-      }
-      if (ornamentTimerRef.current !== undefined) {
-        window.clearTimeout(ornamentTimerRef.current);
-      }
-      motionQuery.removeEventListener("change", onMotionChange);
-      element.removeEventListener("webglcontextlost", onContextLost);
-      window.removeEventListener("keydown", onKeyDown);
-      sceneRef.current?.dispose();
-      sceneRef.current = undefined;
-      audioRef.current?.dispose();
-      audioRef.current = null;
+    window.addEventListener("keydown",keys);
+    element.addEventListener("webglcontextlost",fail);
+    return ()=>{
+      active=false;
+      clearTimeout(timeout.current);
+      window.removeEventListener("keydown",keys);
+      element.removeEventListener("webglcontextlost",fail);
+      scene.current?.dispose();
+      scene.current=null;
+      sound.current?.dispose();
+      sound.current=null;
     };
-  }, []);
+  },[choose]);
 
-  function handleToggleSound() {
-    if (!audioRef.current) return;
-    const next = audioRef.current.setEnabled(!soundEnabled);
-    setSoundEnabled(next);
-    showWhisper(
-      next
-        ? "Cozy hearth soundscape enabled."
-        : "Soundscape muted.",
-    );
-  }
-
-  function handleEnterHouse() {
-    sceneRef.current?.enterHouse();
-  }
-
-  function handleStepOutside() {
-    setSelectedKeepsake(null);
-    setActiveOrnament(null);
-    sceneRef.current?.stepOutside();
-  }
-
-  function handleFocusExhibit(id: ExhibitId) {
-    setActiveExhibit(id);
-    if (id === "stop-d" || id === "stop-r" || id === "stop-o" || id === "stop-i") {
-      setSelectedKeepsake(id);
-      sceneRef.current?.focusExhibit(id);
-      sceneRef.current?.triggerExhibitEffect(id);
-    } else {
-      setSelectedKeepsake(null);
-      sceneRef.current?.focusExhibit(id);
-    }
-  }
-
-  function handleShakeSnowGlobe() {
-    if (mode === "exterior") {
-      sceneRef.current?.enterHouse();
-      return;
-    }
-    setActiveExhibit("stop-o");
-    setSelectedKeepsake("stop-o");
-    sceneRef.current?.focusExhibit("stop-o");
-    sceneRef.current?.shakeSnowGlobe();
-  }
-
-  const isInside = mode === "interior" || mode === "entering";
-  const currentKeepsake = selectedKeepsake ? KEEPSAKES[selectedKeepsake] : null;
-  const currentOrnamentTag = activeOrnament ? ORNAMENT_GIFT_TAGS[activeOrnament] : null;
-
-  const statusLine =
-    whisper ??
-    (hoverLabel
-      ? `Click to inspect: ${hoverLabel}`
-      : isInside
-        ? "Drag to look around the hearth. Click Stop D, R, O snow globe, I parcel, or the mantel ornaments."
-        : "Drag to admire the snowy cottage, or click the glowing front door to step inside.");
-
+  const exterior=view==="exterior";
+  const overview=view==="interior";
+  const stop=stops[view as Role];
+  const gift=ORNAMENT_GIFT_TAGS[view as BrandOrnamentKind];
+  const next=stop?crew[(crew.indexOf(view as Role)+1)%crew.length]:brands[(brands.indexOf(view as BrandOrnamentKind)+1)%brands.length];
+  const title=exterior?"Gingerbread Hearth":overview?"The cookie crew":stop?.name??`Thank you, ${gift?.title}`;
   return (
-    <section
-      className={styles.world}
-      data-mode={mode}
-      aria-label="Day 5 Final D — Gingerbread Hearth interactive 3D cottage"
-    >
-      <canvas
-        ref={canvasRef}
-        className={`${styles.canvas} ${webglReady ? styles.canvasReady : ""}`}
-        aria-label="Interactive 3D gingerbread house finale"
-      />
-
-      {webglFailed && (
-        <div className={styles.fallbackWrap}>
-          <div className={styles.fallbackCard}>
-            <span className={styles.kicker}>FINAL STOP · D · GINGERBREAD HEARTH</span>
-            <h2>Inside the Gingerbread Cottage</h2>
-            <p>
-              WebGL is unavailable in this browser view, so the 3D cottage is paused.
-              Every keepsake from the four prior Night Shift stops is still waiting below:
-            </p>
-            <div className={styles.fallbackLinks}>
-              <Link href="/stops/d">Stop D · Midnight Dispatch</Link>
-              <Link href="/stops/r">Stop R · Radio Car</Link>
-              <Link href="/stops/o">Stop O · Gingerbread Junction</Link>
-              <Link href="/stops/i">Stop I · Last Parcel</Link>
+    <section className={styles.world} data-mode={exterior?"exterior":"interior"} data-view={view} aria-label="Gingerbread Hearth">
+      <canvas ref={canvas} className={styles.canvas} aria-label="Drag to look around. Select the door, a keepsake or an ornament." />
+      {failed ? (
+        <div className={styles.fallback}>
+          <h1 className="rail-title">Gingerbread Hearth</h1>
+          <p>3D is unavailable. Explore the cookie crew’s keepsakes instead.</p>
+          {crew.map(id=><Link key={id} href={stops[id].href}>{stops[id].role} · {stops[id].name}</Link>)}
+          <p>A playful tribute, not your official crew or stamps.</p>
+          {official}
+        </div>
+      ):(
+        <>
+          <div className={styles.shade} />
+          <div className={styles.copy}>
+            <div className={styles.heading} aria-live="polite">
+              {stop && <p className={styles.role}>{stop.role}</p>}
+              <h1 className="rail-title">{title}</h1>
+              {stop && <p>{feedback?stop.response:stop.line}</p>}
+              {stop && <p className={styles.note}>A playful tribute, not your official crew or stamps. {official}</p>}
+              {gift && <p>{gift.note}</p>}
+            </div>
+            <div className={styles.actions}>
+              {exterior ? (
+                <button className="rail-action" disabled={!ready} onClick={()=>choose("interior")}>{ready?"Enter house":"Lighting lanterns…"}</button>
+              ):overview ? (
+                <button className="rail-action" onClick={()=>choose("dispatch")}>Meet the crew</button>
+              ):stop ? (
+                <>
+                  <button className="rail-action" onClick={()=>choose(view)}>{stop.action}</button>
+                  <Link href={stop.href} className="rail-secondary">Visit stop ↗</Link>
+                </>
+              ):(
+                <button className="rail-action" onClick={()=>choose(next)}>Next ornament</button>
+              )}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Top-Left Station Identity Pill */}
-      <div className={styles.topLeftHud}>
-        <div className={styles.titlePill}>
-          <span className={styles.hearthDot} data-inside={isInside} aria-hidden="true" />
-          <div className={styles.titleCopy}>
-            <span className={styles.kicker}>Final Stop · D</span>
-            <h1 className={styles.title}>Gingerbread Hearth</h1>
-          </div>
-          <span className={styles.modeTag}>
-            {mode === "interior"
-              ? "Cozy Inside"
-              : mode === "entering"
-                ? "Stepping In"
-                : mode === "exiting"
-                  ? "Stepping Out"
-                  : "Snowy Clearing"}
-          </span>
-        </div>
-      </div>
-
-      {/* Top-Right Sound Toggle Pill (Muted by default, strictly zero autoplay) */}
-      <div className={styles.topRightHud}>
-        <button
-          type="button"
-          className={styles.soundToggle}
-          onClick={handleToggleSound}
-          aria-pressed={soundEnabled}
-        >
-          <span className={styles.soundDot} data-on={soundEnabled} aria-hidden="true" />
-          <span>{soundEnabled ? "Sound On" : "Sound Off"}</span>
-        </button>
-      </div>
-
-      {/* Outdoor Door-Entry Floating Prompt */}
-      {mode === "exterior" && webglReady && !hoverLabel && !whisper && (
-        <div className={styles.doorPromptWrap}>
-          <div className={styles.doorPromptPill}>
-            <span className={styles.doorPromptDot} aria-hidden="true" />
-            <span>Click the door to step inside</span>
-          </div>
-        </div>
-      )}
-
-      {/* Compact Keepsake Card when any of the 4 prior stops is focused */}
-      {currentKeepsake && isInside && (
-        <aside className={styles.keepsakeCard} aria-label={currentKeepsake.title}>
-          <div className={styles.keepsakeHead}>
-            <div>
-              <span className={styles.keepsakeBadge}>{currentKeepsake.code}</span>
-              <h2 className={styles.keepsakeTitle}>{currentKeepsake.title}</h2>
-              <p className={styles.keepsakeSubtitle}>{currentKeepsake.subtitle}</p>
-            </div>
-            <button
-              type="button"
-              className={styles.keepsakeClose}
-              onClick={() => setSelectedKeepsake(null)}
-              aria-label="Close keepsake card"
-            >
-              ×
+          <div className={styles.tools}>
+            {!exterior && (
+              <>
+                <button className="rail-secondary" onClick={()=>choose(overview?"exterior":"interior")}>{overview?"Step outside":"All crew"}</button>
+                {overview && <button className="rail-secondary" onClick={()=>choose(brands[0])}>Ornaments</button>}
+                {stop && <button className="rail-secondary" onClick={()=>choose(next)}>Next cookie →</button>}
+              </>
+            )}
+            <button className="rail-secondary" aria-pressed={enabled} onClick={()=>setEnabled(sound.current?.setEnabled(!enabled)??false)}>
+              Sound {enabled?"on":"off"}
             </button>
           </div>
-
-          <p className={styles.keepsakeBody}>{currentKeepsake.description}</p>
-
-          <div className={styles.keepsakeActions}>
-            <button
-              type="button"
-              className={styles.keepsakeActionBtn}
-              onClick={() =>
-                sceneRef.current?.triggerExhibitEffect(currentKeepsake.id)
-              }
-            >
-              {currentKeepsake.actionLabel}
-            </button>
-            <Link href={currentKeepsake.href} className={styles.keepsakeVisitLink}>
-              Open {currentKeepsake.code.split(" · ")[0]} →
-            </Link>
-          </div>
-        </aside>
+        </>
       )}
-
-      {/* Personal Brand Ornament Thank-You Gift Tag Toast */}
-      {currentOrnamentTag && isInside && (
-        <div className={styles.ornamentToast} role="status" aria-live="polite">
-          <span className={styles.ornamentEyelet} aria-hidden="true" />
-          <div className={styles.ornamentCopy}>
-            <span className={styles.ornamentKicker}>Hearth Garland Thank-You</span>
-            <strong className={styles.ornamentTitle}>{currentOrnamentTag.title}</strong>
-            <span className={styles.ornamentNote}>{currentOrnamentTag.note}</span>
-          </div>
-          <button
-            type="button"
-            className={styles.ornamentClose}
-            onClick={() => setActiveOrnament(null)}
-            aria-label="Dismiss thank-you note"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Floating Bottom Interactive Control Dock */}
-      <div className={styles.bottomDockWrap}>
-        {(isInside || whisper || hoverLabel) && (
-          <p className={styles.whisperBar} role="status" aria-live="polite">
-            {statusLine}
-          </p>
-        )}
-
-        <div className={styles.bottomDock}>
-          {!isInside ? (
-            <button
-              type="button"
-              className={styles.primaryCta}
-              onClick={handleEnterHouse}
-              disabled={mode === "exiting"}
-            >
-              Enter House
-            </button>
-          ) : (
-            <>
-              <div className={styles.pillGroup} role="group" aria-label="Interior keepsakes">
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "overview"}
-                  onClick={() => handleFocusExhibit("overview")}
-                >
-                  Overview
-                </button>
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "stop-d"}
-                  onClick={() => handleFocusExhibit("stop-d")}
-                >
-                  D · Dispatch
-                </button>
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "stop-r"}
-                  onClick={() => handleFocusExhibit("stop-r")}
-                >
-                  R · Radio
-                </button>
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "stop-o"}
-                  onClick={() => handleFocusExhibit("stop-o")}
-                >
-                  O · Snow Globe
-                </button>
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "stop-i"}
-                  onClick={() => handleFocusExhibit("stop-i")}
-                >
-                  I · Parcel
-                </button>
-                <button
-                  type="button"
-                  className={styles.dockPill}
-                  aria-pressed={activeExhibit === "ornaments"}
-                  onClick={() => handleFocusExhibit("ornaments")}
-                >
-                  Ornaments
-                </button>
-              </div>
-
-              <span className={styles.dockDivider} aria-hidden="true" />
-
-              <button
-                type="button"
-                className={styles.primaryCta}
-                onClick={handleShakeSnowGlobe}
-              >
-                Shake Snow Globe
-              </button>
-
-              <button
-                type="button"
-                className={styles.secondaryCta}
-                onClick={handleStepOutside}
-              >
-                Step Outside
-              </button>
-            </>
-          )}
-        </div>
-      </div>
     </section>
   );
 }

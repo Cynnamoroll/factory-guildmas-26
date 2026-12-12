@@ -117,8 +117,8 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
     id: "overview",
     label: "Village Overview",
     shortLabel: "Overview",
-    position: [0.35, 6.85, 16.5],
-    target: [0.0, 2.35, -0.85],
+    position: [3.21, 6.71, 17.77],
+    target: [0.27, 2.18, 0.36],
   },
   {
     id: "train",

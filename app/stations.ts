@@ -1,6 +1,7 @@
 export const stations = [
   {
     id: "d",
+    theme: "’Twas the Night · Automation",
     code: "D",
     href: "/stops/d",
     name: "Midnight Dispatch",
@@ -13,6 +14,7 @@ export const stations = [
   },
   {
     id: "r",
+    theme: "Livestream",
     code: "R",
     href: "/stops/r",
     name: "Radio Car",
@@ -25,6 +27,7 @@ export const stations = [
   },
   {
     id: "o",
+    theme: "Gingerbread Village",
     code: "O",
     href: "/stops/o",
     name: "Gingerbread Junction",
@@ -37,6 +40,7 @@ export const stations = [
   },
   {
     id: "i",
+    theme: "Backlog",
     code: "I",
     href: "/stops/i",
     name: "Last Parcel",
@@ -49,13 +53,14 @@ export const stations = [
   },
   {
     id: "finale",
+    theme: "Crew reveal",
     code: "D",
     href: "/stops/finale",
     name: "Gingerbread Hearth",
-    shortName: "Finale",
+    shortName: "Crew reveal",
     line: "Day 5 gingerbread house",
     action: "Step inside the gingerbread house",
-    statusLabel: "Day 5 Finale · Cozy 3D gingerbread house",
+    statusLabel: "Day 5 Crew reveal · Cozy 3D gingerbread house",
     description:
       "Click the front door of the snowy 3D gingerbread house to step inside and revisit all four prior stops, including Stop O’s snow globe.",
   },

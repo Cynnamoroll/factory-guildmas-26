@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -17,6 +17,7 @@ export interface HeroTrainSceneProps {
   presetTick?: number;
   burstSignal?: number;
   onOrnamentClick?: (brand: OrnamentBrand) => void;
+  onUnavailable?: () => void;
   onTrainClick?: () => void;
 }
 
@@ -42,99 +43,73 @@ function createSoftGlowTexture(
   return tex;
 }
 
-function createSkyBackdropTexture(): THREE.CanvasTexture {
+// Reflected strips of moonlight and lantern light keep the curved metal legible as the train turns.
+function createReflectionMap() {
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const sky = ctx.createLinearGradient(0, 0, 0, 512);
-    sky.addColorStop(0, "#02060B");
-    sky.addColorStop(0.32, "#061320");
-    sky.addColorStop(0.62, "#0D2430");
-    sky.addColorStop(0.88, "#18373F");
-    sky.addColorStop(1, "#08151C");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    const horizonGlow = ctx.createRadialGradient(540, 390, 20, 540, 390, 360);
-    horizonGlow.addColorStop(0, "rgba(245, 166, 75, 0.14)");
-    horizonGlow.addColorStop(1, "rgba(245, 166, 75, 0)");
-    ctx.fillStyle = horizonGlow;
-    ctx.fillRect(0, 0, 1024, 512);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const sky = ctx.createLinearGradient(0, 0, 0, 256);
+  for (const [at, color] of [
+    [0, "#09142a"], [.31, "#5791bf"], [.36, "#e2f4ff"], [.41, "#133251"],
+    [.52, "#081023"], [.57, "#8896ad"], [.62, "#182638"], [1, "#020816"],
+  ] as const) sky.addColorStop(at, color);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = "#ffda92";
+  for (const x of [24, 42, 192, 324, 353, 426]) ctx.fillRect(x, 65, 13, 69);
+  const map = new THREE.CanvasTexture(canvas);
+  map.mapping = THREE.EquirectangularReflectionMapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
-function createAuroraCurtain(
-  width: number,
-  height: number,
-  phaseOffset: number
-): { mesh: THREE.Mesh; uniforms: { uTime: { value: number } } } {
-  const geo = new THREE.PlaneGeometry(width, height, 64, 16);
-  // Gently bow the curtain into an alpine sky arc
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const norm = x / (width * 0.5);
-    pos.setZ(i, Math.cos(norm * Math.PI * 0.55) * 4.5);
+function createCloudTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  for (let i = 0; i < 85; i++) {
+    const angle = i * 2.4;
+    const radius = 69 * Math.sqrt(i / 85);
+    const x = 128 + Math.cos(angle) * radius;
+    const y = 128 + Math.sin(angle) * radius;
+    const grad = ctx.createRadialGradient(x, y, 1, x, y, 20 + (37 * i) % 40);
+    grad.addColorStop(0, "rgba(243,249,255,.40)");
+    grad.addColorStop(.48, "rgba(192,215,240,.25)");
+    grad.addColorStop(1, "rgba(156,186,221,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - 60, y - 60, 120, 120);
   }
-  geo.computeVertexNormals();
-
-  const uniforms = {
-    uTime: { value: 0 },
-    uPhase: { value: phaseOffset },
-  };
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    vertexShader: `
-      uniform float uTime;
-      uniform float uPhase;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vec3 p = position;
-        float wave = sin(p.x * 0.14 + uTime * 0.45 + uPhase) * 1.15
-                   + cos(p.x * 0.07 - uTime * 0.3 + uPhase) * 0.9;
-        p.z += wave * (0.4 + uv.y * 0.8);
-        p.y += sin(p.x * 0.1 + uTime * 0.28 + uPhase) * 0.65;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float uTime;
-      uniform float uPhase;
-      varying vec2 vUv;
-      void main() {
-        float xFade = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-        float yFade = smoothstep(0.0, 0.34, vUv.y) * smoothstep(1.0, 0.22, vUv.y);
-        float ribbons = 0.52
-          + 0.28 * sin(vUv.x * 22.0 + uTime * 0.65 + uPhase)
-          + 0.20 * sin(vUv.x * 38.0 - uTime * 0.42 + vUv.y * 2.5);
-        float shimmer = smoothstep(0.18, 0.95, ribbons);
-        vec3 colBottom = vec3(0.24, 0.92, 0.66);
-        vec3 colMid = vec3(0.16, 0.72, 0.78);
-        vec3 colTop = vec3(0.36, 0.45, 0.88);
-        vec3 col = mix(colBottom, colMid, smoothstep(0.05, 0.55, vUv.y));
-        col = mix(col, colTop, smoothstep(0.5, 0.95, vUv.y));
-        float alpha = xFade * yFade * shimmer * 0.42;
-        gl_FragColor = vec4(col, alpha);
-      }
-    `,
-  });
-
-  const mesh = new THREE.Mesh(geo, mat);
-  return { mesh, uniforms };
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
-/** Arched window/door profile: rectangle with a semicircular top. */
+function makeLivery(text: string, width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 288;
+  const ctx = canvas.getContext("2d")!;
+  ctx.strokeStyle = "#e0aa54";
+  for (const margin of [8, 22]) {
+    ctx.lineWidth = margin === 8 ? 9 : 3;
+    ctx.beginPath();
+    ctx.roundRect(margin, margin, 768 - margin * 2, 288 - margin * 2, 42);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#ffdc87";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = text.length > 5 ? "bold 76px Georgia,serif" : "bold 134px Georgia,serif";
+  ctx.fillText(text, 384, 148, 646);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
+  );
+}
+
 function archShape(w: number, h: number): THREE.Shape {
   const r = w / 2;
   const yTop = h / 2 - r;
@@ -277,6 +252,69 @@ function buildAlpineRange(
   );
 }
 
+function plantGorgeForest() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 192;
+  canvas.height = 400;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#091321";
+  ctx.fillRect(94, 12, 4, 388);
+  ctx.lineCap = "round";
+  for (let n = 0; n < 85; n++) {
+    const y = 363 - n * 4;
+    const length = (y * .2 + 6) * (.91 + .24 * Math.cos(n * 2.1));
+    for (const dir of [-1, 1]) {
+      const end = 96 + dir * length;
+      ctx.strokeStyle = n % 3 ? "#061e26" : "#102f3c";
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(96, y - length * .38);
+      ctx.quadraticCurveTo(end, y + 11, end, y + 4);
+      ctx.stroke();
+      for (let j = 1; j <= 11; j++) {
+        const x = 96 + dir * j * length / 11;
+        const by = y + 6 - length * .4 * (1 - j / 11);
+        ctx.lineWidth = 2 + (n + j) % 4;
+        ctx.beginPath();
+        ctx.moveTo(x, by);
+        ctx.lineTo(x - 3 * dir, by + ((n * j) % 13));
+        ctx.stroke();
+      }
+      if (n % 5 === 0 || n > 77) {
+        ctx.strokeStyle = "#b7d2ea";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(96, y - length * .38 - 3);
+        ctx.quadraticCurveTo(end - 6 * dir, y + 7, end, y);
+        ctx.stroke();
+      }
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const firs = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(.54, 1).translate(0, .5, 0),
+    new THREE.MeshBasicMaterial({ map, alphaTest: .45, side: THREE.DoubleSide }),
+    600
+  );
+  const tree = new THREE.Object3D();
+  let count = 0;
+  for (let i = 0; i < 300; i++) {
+    const x = 44 * Math.sin(i * 4.71191 + i * i * .44);
+    const z = i % 2 ? 6.6 + 10 * Math.sin(i * 13.7) ** 2 : -5.7 - 10 * Math.cos(i * 11.3) ** 2;
+    if (x < 1.6 && x > -6.2 || Math.abs(x) > 21 && z < 0) continue;
+    tree.position.set(x, -4.93, z);
+    tree.scale.setScalar(1.65 + 2.7 * Math.cos(i * 2.2) ** 2);
+    for (const angle of [0, Math.PI / 2]) {
+      tree.rotation.y = i * .28 + angle;
+      tree.updateMatrix();
+      firs.setMatrixAt(count++, tree.matrix);
+    }
+  }
+  firs.count = count;
+  return firs;
+}
+
 function createSnowSpruce(scale = 1, withLights = false): THREE.Group {
   const tree = new THREE.Group();
 
@@ -285,69 +323,41 @@ function createSnowSpruce(scale = 1, withLights = false): THREE.Group {
     color: 0x10362a,
     roughness: 0.86,
   });
-  const midPineMat = new THREE.MeshStandardMaterial({
-    color: 0x1a4f3e,
-    roughness: 0.84,
-  });
   const snowCapMat = new THREE.MeshStandardMaterial({
     color: 0xe5f0f4,
     roughness: 0.72,
   });
 
-  // Visible bark trunk with a slight taper
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 1.15, 10), barkMat);
-  trunk.position.y = 0.55;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.035, .18, 4, 10), barkMat);
+  trunk.position.y = 2;
   tree.add(trunk);
 
-  // Soft snow mound around the roots
-  const rootSnow = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 8), snowCapMat);
-  rootSnow.scale.set(1.15, 0.38, 1.15);
-  rootSnow.position.y = 0.05;
-  tree.add(rootSnow);
-
-  const tiers = [
-    { y: 1.12, r: 1.12, h: 1.25 },
-    { y: 1.88, r: 0.92, h: 1.15 },
-    { y: 2.58, r: 0.7, h: 1.05 },
-    { y: 3.22, r: 0.48, h: 0.9 },
-    { y: 3.74, r: 0.26, h: 0.65 },
-  ];
-
-  tiers.forEach((tier, idx) => {
-    // Ruffled, drooping bough tier with scalloped edges
-    const bough = new THREE.Mesh(
-      ruffledConeGeometry(tier.r, tier.h, 6 + (idx % 3), 0.27 - idx * 0.035, idx * 1.7 + 0.4),
-      idx % 2 === 0 ? deepPineMat : midPineMat
+  const needleCount = 22 * 13;
+  const needles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 6), deepPineMat, needleCount);
+  const frost = new THREE.InstancedMesh(needles.geometry, snowCapMat, needleCount);
+  const branch = new THREE.Object3D();
+  for (let i = 0; i < needleCount; i++) {
+    const tier = Math.floor(i / 13);
+    const height = tier / 22;
+    const radius = (1.24 - height * 1.16) * (.9 + .12 * Math.cos(i * 8.03));
+    const angle = i * 2.4;
+    branch.position.set(
+      Math.cos(angle) * radius * .47,
+      .65 + 3.32 * height + .085 * Math.sin(i * 1.77),
+      -Math.sin(angle) * radius * .47
     );
-    bough.position.y = tier.y;
-    bough.rotation.y = idx * 0.55;
-    tree.add(bough);
-
-    // Irregular snow blanket hugging the bough tops
-    const snow = new THREE.Mesh(
-      ruffledConeGeometry(tier.r * 0.74, tier.h * 0.46, 5 + (idx % 2), 0.17, idx * 2.3 + 1.1),
-      snowCapMat
-    );
-    snow.position.y = tier.y + tier.h * 0.3;
-    snow.rotation.y = idx * 0.55 + 0.22;
-    tree.add(snow);
-
-    // Pillow snow lumps resting on the lower boughs
-    if (idx < 3) {
-      for (let j = 0; j < 2; j++) {
-        const a = idx * 2.1 + j * 2.4 + 0.6;
-        const lump = new THREE.Mesh(new THREE.SphereGeometry(0.15 + (j % 2) * 0.05, 8, 6), snowCapMat);
-        lump.scale.set(1.35, 0.42, 1.1);
-        lump.position.set(
-          Math.cos(a) * tier.r * 0.62,
-          tier.y - tier.h * 0.22,
-          Math.sin(a) * tier.r * 0.62
-        );
-        lump.rotation.y = a;
-        tree.add(lump);
-      }
-    }
-  });
+    branch.rotation.set(0, angle, -.42 - .19 * Math.cos(i * 1.8), "YXZ");
+    branch.scale.set(radius * .59, .085 + .056 * radius, .068 + .11 * radius);
+    branch.updateMatrix();
+    needles.setMatrixAt(i, branch.matrix);
+    branch.position.y += .08 + radius * .034;
+    branch.scale.x *= .72 + .19 * Math.sin(i * 2.5);
+    branch.scale.y *= .7;
+    branch.scale.z *= .84;
+    branch.updateMatrix();
+    frost.setMatrixAt(i, branch.matrix);
+  }
+  tree.add(needles, frost);
 
   if (withLights) {
     const warmMat = new THREE.MeshStandardMaterial({
@@ -657,10 +667,10 @@ function buildEvergreenTimberArch(glowTex: THREE.Texture): {
     scale: number;
     phase: number;
   }> = [
-    { brand: "vercel", x: -3.45, drop: 0.95, scale: 0.68, phase: 0.3 },
-    { brand: "factory", x: -1.15, drop: 1.12, scale: 0.72, phase: 1.4 },
-    { brand: "e2e", x: 1.15, drop: 1.1, scale: 0.7, phase: 2.5 },
-    { brand: "omarchy", x: 3.45, drop: 0.95, scale: 0.68, phase: 3.6 },
+    { brand: "vercel", x: -3.45, drop: 1.02, scale: .88, phase: .3 },
+    { brand: "factory", x: -1.15, drop: 1.3, scale: .93, phase: 1.4 },
+    { brand: "e2e", x: 1.15, drop: 1.3, scale: .92, phase: 2.5 },
+    { brand: "omarchy", x: 3.45, drop: 1.02, scale: .88, phase: 3.6 },
   ];
 
   for (const s of specs) {
@@ -716,7 +726,7 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
   const connectingRods: THREE.Object3D[] = [];
 
   const crimsonMat = new THREE.MeshPhysicalMaterial({
-    color: 0x9c2226,
+    color: 0xbb101f,
     metalness: 0.28,
     roughness: 0.18,
     clearcoat: 0.95,
@@ -735,7 +745,7 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     roughness: 0.38,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xe6ba5c,
+    color: 0xffbf55,
     metalness: 0.92,
     roughness: 0.19,
     emissive: 0x5c3a09,
@@ -746,9 +756,9 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     roughness: 0.74,
   });
   const warmWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xffe9b5,
-    emissive: 0xffb347,
-    emissiveIntensity: 2.25,
+    color: 0xff9a1f,
+    emissive: 0xff8200,
+    emissiveIntensity: 1.9,
     roughness: 0.14,
   });
   const wheelRimMat = new THREE.MeshStandardMaterial({
@@ -766,10 +776,9 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     );
     wg.add(tire);
     const rim = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.86, radius * 0.86, 0.07, 24),
+      new THREE.TorusGeometry(radius * .84, .045, 8, 32),
       wheelRimMat
     );
-    rim.rotation.x = Math.PI / 2;
     wg.add(rim);
     const hub = new THREE.Mesh(
       new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, 0.16, 14),
@@ -777,11 +786,11 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     );
     hub.rotation.x = Math.PI / 2;
     wg.add(hub);
-    for (let s = 0; s < 8; s++) {
-      const a = (s / 8) * Math.PI * 2;
+    for (let s = 0; s < 12; s++) {
+      const a = (s / 12) * Math.PI * 2;
       const spoke = new THREE.Mesh(
-        new THREE.BoxGeometry(radius * 0.86, 0.042, 0.07),
-        ironMat
+        new THREE.BoxGeometry(radius * 0.86, 0.051, 0.08),
+        wheelRimMat
       );
       spoke.position.set(Math.cos(a) * radius * 0.46, Math.sin(a) * radius * 0.46, 0);
       spoke.rotation.z = a;
@@ -794,6 +803,7 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     );
     counterweight.position.set(0, -radius * 0.62, 0);
     wg.add(counterweight);
+    wg.userData.radius = radius;
     wg.position.set(xPos, radius, zSide);
     return wg;
   }
@@ -811,9 +821,22 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     const glass = new THREE.Mesh(new THREE.ShapeGeometry(archShape(w, h)), warmWindowMat);
     glass.position.z = 0.028;
     win.add(glass);
+    const light = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex,
+      color: 0xff9932,
+      opacity: .46,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    light.position.set(0, .08, .08);
+    light.scale.set(w * 2.45, h * 2.3, 1);
+    win.add(light);
     const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.04, h * 0.92, 0.03), ironMat);
     mullion.position.z = 0.045;
     win.add(mullion);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(w, .03, .03), brassMat);
+    cross.position.set(0, h * .12, .05);
+    win.add(cross);
     return win;
   }
 
@@ -980,14 +1003,38 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
   wreath.position.set(3.02, 1.66, 0);
   loco.add(wreath);
 
-  const wreathBow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.13, 0.18, 0.26),
-    crimsonMat
-  );
-  wreathBow.position.set(3.08, 1.3, 0);
-  loco.add(wreathBow);
+  const wreathPine = new THREE.MeshStandardMaterial({ color: 0x0d5832, roughness: .74 });
+  const needles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), wreathPine, 84);
+  const sprig = new THREE.Object3D();
+  for (let i = 0; i < needles.count; i++) {
+    const angle = i * Math.PI * 2 / needles.count;
+    const dist = .39 + .052 * Math.cos(i * Math.PI);
+    sprig.position.set(3.1, 1.66 + Math.cos(angle) * dist, Math.sin(angle) * dist);
+    sprig.rotation.x = angle + (i % 2 ? .9 : -.9);
+    sprig.scale.set(.06, .15, .044);
+    sprig.updateMatrix();
+    needles.setMatrixAt(i, sprig.matrix);
+    if (i % 7 === 0) {
+      const berry = new THREE.Mesh(new THREE.SphereGeometry(.055, 12, 8), i % 2 ? crimsonMat : brassMat);
+      berry.position.copy(sprig.position);
+      berry.position.x += .05;
+      loco.add(berry);
+    }
+  }
+  loco.add(needles);
+  for (const side of [-1, 1]) {
+    const ribbon = new THREE.Mesh(new THREE.TorusGeometry(.11, .048, 10, 24), crimsonMat);
+    ribbon.rotation.set(side * .4, Math.PI / 2, 0);
+    ribbon.scale.x = 1.42;
+    ribbon.position.set(3.17, 1.28, side * .14);
+    loco.add(ribbon);
+  }
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.745, .032, 10, 48), brassMat);
+  rim.rotation.y = Math.PI / 2;
+  rim.position.set(3.02, 1.68, 0);
+  loco.add(rim);
 
-  // Brass headlamp + real SpotLight + volumetric beam cone
+  // Brass headlamp
   const lampHousing = new THREE.Mesh(
     new THREE.CylinderGeometry(0.25, 0.2, 0.44, 20),
     brassMat
@@ -1014,45 +1061,9 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
       depthWrite: false,
     })
   );
-  lampHalo.scale.set(2.9, 2.9, 1);
+  lampHalo.scale.set(1.65, 1.65, 1);
   lampHalo.position.set(3.28, 2.38, 0);
   loco.add(lampHalo);
-
-  const beamGeo = new THREE.ConeGeometry(2.6, 13.0, 24, 1, true);
-  beamGeo.translate(0, -6.5, 0);
-  beamGeo.rotateZ(Math.PI / 2);
-  const beamCone = new THREE.Mesh(
-    beamGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xffc66e,
-      transparent: true,
-      opacity: 0.13,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  beamCone.position.set(3.2, 2.38, 0);
-  beamCone.rotation.z = -0.09;
-  loco.add(beamCone);
-
-  const innerBeamGeo = new THREE.ConeGeometry(1.15, 8.6, 20, 1, true);
-  innerBeamGeo.translate(0, -4.3, 0);
-  innerBeamGeo.rotateZ(Math.PI / 2);
-  const innerBeam = new THREE.Mesh(
-    innerBeamGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xffe8a8,
-      transparent: true,
-      opacity: 0.18,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  innerBeam.position.set(3.2, 2.38, 0);
-  innerBeam.rotation.z = -0.09;
-  loco.add(innerBeam);
 
   // Real SpotLight sweeping ahead of the locomotive
   const headlampLight = new THREE.SpotLight(0xffc970, 28, 26, Math.PI / 5, 0.55, 1.2);
@@ -1100,7 +1111,7 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
 
   for (const z of [-0.96, 0.96]) {
     const cabWin = makeArchedWindow(0.82, 0.95);
-    cabWin.position.set(-1.86, 2.14, z > 0 ? 0.9 : -0.96);
+    cabWin.position.set(-1.86, 2.14, z);
     if (z < 0) cabWin.rotation.y = Math.PI;
     loco.add(cabWin);
 
@@ -1109,20 +1120,36 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     loco.add(sill);
   }
 
-  // Curved arched cab roof (extruded arch prism) with pillowy snow
-  const cabRoofGeo = new THREE.ExtrudeGeometry(archShape(2.2, 0.55), {
-    depth: 2.4,
-    bevelEnabled: false,
-  });
-  const cabRoof = new THREE.Mesh(cabRoofGeo, ironMat);
-  cabRoof.rotation.y = Math.PI / 2;
-  cabRoof.position.set(-3.12, 2.86, 0);
+  function coachRoof(length: number, width: number, rise: number) {
+    const profile = new THREE.Shape();
+    profile.moveTo(-width / 2, 0);
+    profile.quadraticCurveTo(0, 2 * rise, width / 2, 0);
+    profile.closePath();
+    const roof = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(profile, {
+        depth: length, bevelThickness: .04, bevelSize: .04, bevelSegments: 3,
+      }),
+      ironMat
+    );
+    roof.rotation.y = Math.PI / 2;
+    const frost = new THREE.Mesh(roof.geometry, snowRoofMat);
+    frost.scale.set(.98, .9, 1.004);
+    frost.position.set(0, .095, -.002 * length);
+    roof.add(frost);
+    return roof;
+  }
+  const cabRoof = coachRoof(2.38, 2.25, .43);
+  cabRoof.position.set(-3.12, 2.98, 0);
   loco.add(cabRoof);
-  for (const sx of [-2.6, -1.92, -1.24]) {
-    const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), snowRoofMat);
-    pillow.scale.set(1.15, 0.34, 0.98);
-    pillow.position.set(sx, 3.34, 0);
-    loco.add(pillow);
+  const numberPlate = makeLivery("№ 25", 1.17, .34);
+  for (const side of [-1, 1]) {
+    const plate = numberPlate.clone();
+    plate.rotation.y = side === 1 ? 0 : Math.PI;
+    plate.position.set(-1.9, 1.45, .963 * side);
+    loco.add(plate);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.32, .055, .065), brassMat);
+    rail.position.set(-1.92, 2.97, 1.1 * side);
+    loco.add(rail);
   }
 
   for (const z of [-0.88, 0.88]) {
@@ -1135,8 +1162,35 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     loco.add(pilotW);
     wheels.push(pilotW);
 
+    const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .85, 24), ironMat);
+    cylinder.rotation.z = Math.PI / 2;
+    cylinder.position.set(1.78, .82, z);
+    loco.add(cylinder);
+    for (const x of [1.38, 2.18]) {
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(.205, .205, .055, 24), brassMat);
+      flange.rotation.z = Math.PI / 2;
+      flange.position.set(x, .82, z);
+      loco.add(flange);
+    }
+    const steamLine = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2.18, 1.63, z * .84),
+        new THREE.Vector3(2.08, 1.43, z),
+        new THREE.Vector3(1.83, 1.23, z * 1.06),
+        new THREE.Vector3(1.83, .92, z * 1.06),
+      ]), 14, .069, 10),
+      brassMat
+    );
+    loco.add(steamLine);
+
     const rod = new THREE.Mesh(new RoundedBoxGeometry(2.75, 0.09, 0.06, 2, 0.03), brassMat);
     rod.position.set(-0.35, 0.56, z + (z > 0 ? 0.09 : -0.09));
+    for (const dx of [-1.25, 0, 1.25]) {
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(.075, .075, .105, 12), brassMat);
+      pin.rotation.x = Math.PI / 2;
+      pin.position.x = dx;
+      rod.add(pin);
+    }
     loco.add(rod);
     connectingRods.push(rod);
   }
@@ -1152,6 +1206,13 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
   const tenderBody = new THREE.Mesh(new RoundedBoxGeometry(3.0, 1.32, 1.78, 3, 0.07), crimsonMat);
   tenderBody.position.y = 1.4;
   tender.add(tenderBody);
+  const expressPlate = makeLivery("DROID EXPRESS", 2.67, .89);
+  for (const side of [-1, 1]) {
+    const plate = expressPlate.clone();
+    plate.rotation.y = side === 1 ? 0 : Math.PI;
+    plate.position.set(0, 1.4, .9 * side);
+    tender.add(plate);
+  }
   const tenderTrim = new THREE.Mesh(new THREE.BoxGeometry(3.08, 0.1, 1.84), brassMat);
   tenderTrim.position.y = 2.04;
   tender.add(tenderTrim);
@@ -1218,29 +1279,15 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
     waist.position.y = 1.15;
     car.add(waist);
 
-    // Curved arched clerestory roof (extruded arch prism)
-    const roofGeo = new THREE.ExtrudeGeometry(archShape(2.0, 0.62), {
-      depth: 4.9,
-      bevelEnabled: false,
-    });
-    const clerestoryRoof = new THREE.Mesh(roofGeo, ironMat);
-    clerestoryRoof.rotation.y = Math.PI / 2;
-    clerestoryRoof.position.set(-2.45, 2.52, 0);
-    car.add(clerestoryRoof);
-
-    // Pillow snow drifts along the roof ridge
-    for (let s = 0; s < 5; s++) {
-      const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), snowRoofMat);
-      pillow.scale.set(1.35, 0.32, 0.9);
-      pillow.position.set(-1.9 + s * 0.95, 3.12, (s % 2) * 0.08 - 0.04);
-      car.add(pillow);
-    }
+    const roof = coachRoof(4.93, 2.06, .36);
+    roof.position.set(-2.46, 2.51, 0);
+    car.add(roof);
 
     for (const z of [-0.935, 0.935]) {
       // Molded brass arched windows with warm glass
       for (const wx of [-1.62, -0.54, 0.54, 1.62]) {
         const win = makeArchedWindow(0.64, 0.88);
-        win.position.set(wx, 1.7, z > 0 ? 0.9 : -0.95);
+        win.position.set(wx, 1.7, z);
         if (z < 0) win.rotation.y = Math.PI;
         car.add(win);
 
@@ -1248,10 +1295,19 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
         sill.position.set(wx, 1.16, z);
         car.add(sill);
       }
-      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
-      for (let b = 0; b < 7; b++) {
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), bulbMat);
-        bulb.position.set(-2.1 + b * 0.7, 2.52, z + (z > 0 ? 0.04 : -0.04));
+      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf91 });
+      const pins = Array.from({ length: 17 }, (_, i) => new THREE.Vector3(
+        -2.2 + i * .275, 2.5 - Math.abs(Math.sin(i * Math.PI / 8)) * .21, z * 1.08
+      ));
+      const swag = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pins), 30, .054, 8),
+        spruceCarMat
+      );
+      car.add(swag);
+      for (const pin of pins) {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(.038, 8, 8), bulbMat);
+        bulb.position.copy(pin);
+        bulb.position.z += Math.sign(z) * .056;
         car.add(bulb);
       }
     }
@@ -1321,11 +1377,45 @@ function buildSteamExpress(glowTex: THREE.Texture): TrainConsist {
   };
 }
 
+function makeAshlarTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#424244";
+  ctx.fillRect(0, 0, 512, 512);
+  for (let row = 0; row < 8; row++) {
+    for (let col = -1; col < 4; col++) {
+      const x = col * 128 + (row % 2) * 64;
+      const y = row * 64;
+      const gradient = ctx.createLinearGradient(x, y, x, y + 64);
+      const level = 69 + 9 * Math.sin(row * 43 + col * 4);
+      gradient.addColorStop(0, "#f5eee2");
+      gradient.addColorStop(.16, `hsl(28 8% ${level + 10}%)`);
+      gradient.addColorStop(1, `hsl(35 8% ${level}%)`);
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, 124, 60, 6);
+      ctx.fill();
+    }
+  }
+  for (let i = 0; i < 42000; i++) {
+    ctx.fillStyle = i % 2 ? "#07050633" : "#ffffff22";
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
 function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
   const viaduct = new THREE.Group();
 
+  const ashlar = makeAshlarTexture();
+  ashlar.repeat.set(2, 1);
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x26363e,
+    color: 0x637181,
+    map: ashlar, bumpMap: ashlar, bumpScale: .12,
     roughness: 0.9,
     metalness: 0.08,
   });
@@ -1375,17 +1465,17 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
       new RoundedBoxGeometry(span, 0.4, 0.26, 2, 0.06),
       stoneTrimMat
     );
-    parapet.position.set(0, 0.14, z);
+    parapet.position.set(0, z > 0 ? -.1 : .14, z);
     viaduct.add(parapet);
 
     const snowCap = new THREE.Mesh(
       new RoundedBoxGeometry(span, 0.13, 0.34, 2, 0.05),
       snowLedgeMat
     );
-    snowCap.position.set(0, 0.4, z);
+    snowCap.position.set(0, z > 0 ? .15 : .4, z);
     viaduct.add(snowCap);
 
-    // Wrought-iron parapet railings across the exposed hero span
+    if (z > 0) continue;
     for (let x = -22.5; x <= 22.5; x += 2.5) {
       const fencePost = new THREE.Mesh(
         new THREE.CylinderGeometry(0.028, 0.034, 0.52, 8),
@@ -1408,7 +1498,7 @@ function buildAlpineViaduct(glowTex: THREE.Texture): THREE.Group {
     drift.scale.set(1.6, 0.42, 0.8);
     drift.position.set(
       -21.5 + ((i * 3.9) % 43),
-      0.52,
+      i % 2 ? .52 : .24,
       (i % 2 === 0 ? 1.62 : -1.62) + Math.sin(i * 2.1) * 0.05
     );
     viaduct.add(drift);
@@ -1672,6 +1762,7 @@ function buildSweptStripGeometry(
 ): THREE.BufferGeometry {
   const pCount = profile.length;
   const positions = new Float32Array((steps + 1) * pCount * 3);
+  const uvs = new Float32Array((steps + 1) * pCount * 2);
   const pos = new THREE.Vector3();
   const tan = new THREE.Vector3();
   const norm = new THREE.Vector3();
@@ -1682,6 +1773,8 @@ function buildSweptStripGeometry(
     for (let k = 0; k < pCount; k++) {
       const [lat, py] = profile[k];
       const idx = (i * pCount + k) * 3;
+      uvs[(i * pCount + k) * 2] = i / steps;
+      uvs[(i * pCount + k) * 2 + 1] = k / (pCount - 1);
       positions[idx] = pos.x + norm.x * lat;
       positions[idx + 1] = py;
       positions[idx + 2] = pos.z + norm.z * lat;
@@ -1705,6 +1798,7 @@ function buildSweptStripGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -1977,14 +2071,18 @@ function buildVaultedStoneTunnel(
 ): THREE.Group {
   const tunnel = new THREE.Group();
 
+  const ashlar = makeAshlarTexture();
+  ashlar.repeat.set(7, 6);
   const innerStoneMat = new THREE.MeshStandardMaterial({
-    color: 0x24333b,
+    color: 0x5d6472,
+    map: ashlar, bumpMap: ashlar, bumpScale: .15,
     roughness: 0.92,
     metalness: 0.08,
     side: THREE.DoubleSide,
   });
   const outerStoneMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3f49,
+    color: 0x4f626c,
+    map: ashlar, bumpMap: ashlar, bumpScale: .12,
     roughness: 0.88,
     metalness: 0.08,
     side: THREE.DoubleSide,
@@ -2039,6 +2137,12 @@ function buildVaultedStoneTunnel(
   const innerProfile = makeVaultProfile(innerR);
   const outerProfile = makeVaultProfile(outerR);
   const steps = 28;
+  for (const side of [-1, 1]) {
+    const floor = buildSweptStripGeometry(trackCurve, uStart, uEnd, steps, [
+      [1.9 * side, -.015], [outerR * side, -.015], [outerR * side, -4.9],
+    ]);
+    tunnel.add(new THREE.Mesh(floor, innerStoneMat));
+  }
 
   // Inner vaulted masonry tunnel lining & outer stone barrel
   tunnel.add(
@@ -2257,19 +2361,21 @@ function buildVaultedStoneTunnel(
     // Outer & inner rocky mountain flanks (placed strictly outside |z| >= 6.4)
     for (const side of [-1, 1]) {
       const flankR = 3.2 + env * 1.9 + Math.abs(Math.sin(i * 2.3 + seed)) * 0.9;
-      const flankH = 9.5 + env * 5.2 + Math.abs(Math.cos(i * 1.7 + seed)) * 2.0;
+      const flankH = 8 + env * 4 + Math.abs(Math.cos(i * 1.7 + seed)) * 1.7;
       const crag = new THREE.Mesh(
-        new THREE.ConeGeometry(flankR, flankH, 7),
+        new THREE.DodecahedronGeometry(1, 2),
         cragRockMat
       );
+      crag.scale.set(flankR * .79, flankH * .5, flankR * .82);
       crag.position.set(0, -4.9 + flankH * 0.5, side * (outerR + flankR * 0.72 + 0.6));
       crag.rotation.y = i * 0.9 + seed;
       frame.add(crag);
 
       const snowCap = new THREE.Mesh(
-        new THREE.ConeGeometry(flankR * 0.64, flankH * 0.42, 7),
+        new THREE.DodecahedronGeometry(1, 2),
         snowMat
       );
+      snowCap.scale.set(flankR * .74, flankH * .25, flankR * .71);
       snowCap.position.set(
         0,
         -4.9 + flankH * 0.8,
@@ -2309,9 +2415,10 @@ export function HeroTrainScene({
   burstSignal = 0,
   onOrnamentClick,
   onTrainClick,
+  onUnavailable,
 }: HeroTrainSceneProps = {}) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [webglFailed, setWebglFailed] = useState(false);
+  const redrawRef = useRef<(() => void) | null>(null);
 
   const burstPowerRef = useRef(0);
   const presetRef = useRef<HeroCameraPreset>(cameraPreset);
@@ -2325,11 +2432,20 @@ export function HeroTrainScene({
   useEffect(() => {
     presetRef.current = cameraPreset;
     transitionActiveRef.current = true;
+    redrawRef.current?.();
   }, [cameraPreset, presetTick]);
 
   useEffect(() => {
     if (burstSignal > 0) {
       burstPowerRef.current = 1.0;
+      if (redrawRef.current) {
+        redrawRef.current();
+        const timer = window.setTimeout(() => {
+          burstPowerRef.current = 0;
+          redrawRef.current?.();
+        }, 3200);
+        return () => window.clearTimeout(timer);
+      }
     }
   }, [burstSignal]);
 
@@ -2343,13 +2459,19 @@ export function HeroTrainScene({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("webgl2", {
         antialias: true,
-        alpha: false,
+        alpha: true,
         powerPreference: "high-performance",
       });
+      if (!context) {
+        onUnavailable?.();
+        return;
+      }
+      renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
     } catch {
-      setWebglFailed(true);
+      onUnavailable?.();
       return;
     }
 
@@ -2359,26 +2481,19 @@ export function HeroTrainScene({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 1.07;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = "";
-    container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = createSkyBackdropTexture();
-    scene.fog = new THREE.FogExp2(0x091821, 0.0108);
+    scene.environment = createReflectionMap();
+    scene.environmentIntensity = .96;
+    scene.fog = new THREE.FogExp2(0x0c243e, 0.036);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 210);
-    // Dramatic 3/4 alpine perspective framing aurora sky, 3D ornament arch, thundering steam train,
-    // stone viaduct arches, frozen river, and hero wayside spruce!
-    const defaultCamPos = new THREE.Vector3(5.6, 4.25, 18.6);
-    const defaultTarget = new THREE.Vector3(0.4, 2.35, 1.8);
-    camera.position.copy(defaultCamPos);
-
-    // Full OrbitControls with smooth damping
+    camera.position.set(11, 4, 8);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(defaultTarget);
-    controls.enableDamping = true;
+    controls.enableDamping = !prefersReduced;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
     controls.minDistance = 4.2;
@@ -2390,17 +2505,36 @@ export function HeroTrainScene({
     const stopAutoPreset = () => {
       transitionActiveRef.current = false;
     };
-    controls.addEventListener("start", stopAutoPreset);
+    renderer.domElement.addEventListener("wheel", stopAutoPreset, { passive: true });
+    const orbitByKey = (event: KeyboardEvent) => {
+      const offset = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+      switch (event.key) {
+        case "ArrowLeft": offset.theta -= .15; break;
+        case "ArrowRight": offset.theta += .15; break;
+        case "ArrowUp": offset.phi -= .1; break;
+        case "ArrowDown": offset.phi += .1; break;
+        case "+": case "=": offset.radius *= .9; break;
+        case "-": offset.radius *= 1.1; break;
+        default: return;
+      }
+      event.preventDefault();
+      stopAutoPreset();
+      camera.position.setFromSpherical(offset).add(controls.target);
+      controls.update();
+    };
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute("aria-label", "Mountain railway. Arrow keys orbit, plus and minus zoom.");
+    renderer.domElement.addEventListener("keydown", orbitByKey);
 
     // === ATMOSPHERIC LIGHTING ===
-    const hemiLight = new THREE.HemisphereLight(0x88c2e2, 0x0f2523, 0.96);
+    const hemiLight = new THREE.HemisphereLight(0x92bfe9, 0x232135, 0.67);
     scene.add(hemiLight);
 
-    const moonLight = new THREE.DirectionalLight(0xd8eeff, 1.5);
+    const moonLight = new THREE.DirectionalLight(0xb9dcff, 1.3);
     moonLight.position.set(12, 20, 14);
     scene.add(moonLight);
 
-    const auroraLight = new THREE.DirectionalLight(0x4ef0be, 0.72);
+    const auroraLight = new THREE.DirectionalLight(0x96d6ff, 1.7);
     auroraLight.position.set(-14, 14, -12);
     scene.add(auroraLight);
 
@@ -2410,7 +2544,7 @@ export function HeroTrainScene({
     scene.add(archKeyLight);
 
     const heroTreeGlow = new THREE.PointLight(0xffd07d, 5.5, 10, 1.4);
-    heroTreeGlow.position.set(9.4, 1.6, 5.4);
+    heroTreeGlow.position.set(12.3, 1.6, 11.8);
     scene.add(heroTreeGlow);
 
     const glowTex = createSoftGlowTexture(
@@ -2424,74 +2558,6 @@ export function HeroTrainScene({
       "rgba(220,238,246,0)"
     );
 
-    // === ANIMATED GLSL AURORA BOREALIS CURTAINS ===
-    const aurora1 = createAuroraCurtain(86, 17.5, 0.2);
-    aurora1.mesh.position.set(-2, 15.2, -52);
-    aurora1.mesh.rotation.y = 0.08;
-    scene.add(aurora1.mesh);
-
-    const aurora2 = createAuroraCurtain(68, 13.5, 2.6);
-    aurora2.mesh.position.set(6, 13.0, -44);
-    aurora2.mesh.rotation.y = -0.1;
-    scene.add(aurora2.mesh);
-
-    // === MOON & TWINKLING STARFIELD ===
-    const moon = new THREE.Mesh(
-      new THREE.SphereGeometry(2.15, 28, 28),
-      new THREE.MeshBasicMaterial({ color: 0xfbf2da })
-    );
-    moon.position.set(-16.5, 15.8, -54);
-    scene.add(moon);
-
-    const moonHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glowTex,
-        color: 0xdff0ff,
-        transparent: true,
-        opacity: 0.48,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    moonHalo.scale.set(17.5, 17.5, 1);
-    moonHalo.position.copy(moon.position);
-    scene.add(moonHalo);
-
-    const starCount = 460;
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      starPositions[i * 3] =
-        ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 128 - 20;
-      starPositions[i * 3 + 1] =
-        5.0 + Math.abs((Math.sin(i * 78.233) * 43758.5453) % 1) * 32;
-      starPositions[i * 3 + 2] = -48 - (i % 20) * 1.6;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    const stars = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({
-        map: snowTex,
-        color: 0xf9f1dc,
-        size: 0.42,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    scene.add(stars);
-
-    // === SCULPTED ALPINE PEAKS, SNOWY VALLEY & MOONLIT FROZEN RIVER ===
-    // Towering alpine massifs positioned strictly behind the back canyon railway (z = -22)
-    const farRange = buildAlpineRange(140, 24, 21.5, 1.3, 0x0f242e, 0xaec8d2);
-    farRange.position.set(0, -4.6, -48);
-    scene.add(farRange);
-
-    const midRange = buildAlpineRange(112, 18, 12.2, 4.1, 0x132b34, 0xc3d7de);
-    midRange.position.set(-1, -4.8, -36);
-    scene.add(midRange);
-
     // Low snowy alpine valley ridge nestled cleanly inside the railway oval (z = -12.5)
     // so the back canyon pass (z = -22) peeks over the snowline with glowing carriage windows!
     const innerRidge = buildAlpineRange(36, 8.5, 3.8, 7.2, 0x183440, 0xd1e3ea);
@@ -2501,7 +2567,7 @@ export function HeroTrainScene({
     const valleyFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(170, 125, 32, 24),
       new THREE.MeshStandardMaterial({
-        color: 0x8ea9b3,
+        color: 0x4e6681,
         roughness: 0.86,
         metalness: 0.05,
       })
@@ -2579,9 +2645,19 @@ export function HeroTrainScene({
       chimneyLocalOrigin,
     } = buildSteamExpress(glowTex);
     scene.add(trainGroup);
+    const shadeMap = createSoftGlowTexture("#000", "#000c", "#0000");
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: shadeMap, transparent: true, depthWrite: false }));
+    shade.rotation.x = -Math.PI / 2;
+    for (const car of trainCars) {
+      const contact = shade.clone();
+      contact.scale.set(car.group === loco ? 9.2 : 6.7, 3.2, 1);
+      contact.position.y = -.035;
+      contact.raycast = () => {};
+      car.group.add(contact);
+    }
 
-    // Start right in the golden hero framing (locomotive at x = +4.2, 3 lit carriages across arches)
-    let locoU = wrapUnit(4.2 / loopLength);
+    let locoU = wrapUnit(1.5 / loopLength);
     const carFrontPt = new THREE.Vector3();
     const carRearPt = new THREE.Vector3();
     const locoWorldPos = new THREE.Vector3();
@@ -2613,6 +2689,7 @@ export function HeroTrainScene({
     updateConsistOnSpline(1.5, 0);
 
     // === ALPINE PINE CANYON & HERO WAYSIDE CHRISTMAS SPRUCE ===
+    scene.add(plantGorgeForest());
     const forestLayout = [
       { x: -19.5, y: -4.8, z: -6.5, s: 1.85, lit: false },
       { x: -15.4, y: -4.8, z: -8.2, s: 2.05, lit: false },
@@ -2624,12 +2701,9 @@ export function HeroTrainScene({
       { x: 10.6, y: -4.8, z: -7.4, s: 1.95, lit: false },
       { x: 15.2, y: -4.8, z: -5.6, s: 1.85, lit: true },
       { x: 19.6, y: -4.8, z: -7.2, s: 1.9, lit: false },
-      // Canyon valley spruces in front of viaduct (kept at z >= 5.6 to leave a clear z = 4.1 follow corridor)
-      { x: -12.2, y: -4.8, z: 5.8, s: 1.45, lit: true },
-      { x: -8.6, y: -4.8, z: 6.4, s: 1.25, lit: false },
-      { x: -5.2, y: -4.8, z: 5.8, s: 1.15, lit: false },
-      { x: 5.6, y: -4.8, z: 5.8, s: 1.2, lit: false },
-      { x: 12.6, y: -4.6, z: 5.7, s: 1.55, lit: true },
+      { x: -12.2, y: -4.8, z: 11, s: 1.45, lit: true },
+      { x: -8.6, y: -4.8, z: 12, s: 1.25, lit: false },
+      { x: 17, y: -4.8, z: 11, s: 1.35, lit: false },
     ];
     for (const f of forestLayout) {
       const t = createSnowSpruce(f.s, f.lit);
@@ -2639,24 +2713,29 @@ export function HeroTrainScene({
 
     // Hero Wayside Alpine Spruce crowned with radiant 3D Factory Tree Topper
     const heroSpruce = createSnowSpruce(1.55, true);
-    heroSpruce.position.set(12.4, -4.6, 5.8);
+    heroSpruce.position.set(12.4, -4.6, 11.5);
     scene.add(heroSpruce);
 
     const treeTopper = createFactoryTreeTopper3D(0.52);
-    treeTopper.position.set(12.4, 2.05, 5.8);
+    treeTopper.position.set(12.4, 2.05, 11.5);
     scene.add(treeTopper);
 
-    // === FOREGROUND 3D SNOW-FLOCKED EVERGREEN TIMBER ARCH + 4 3D BRAND ORNAMENTS ===
+    // === WAYSIDE GALLERY ===
     const {
       archGroup,
       ornaments: archOrnaments,
       fairyBulbs,
     } = buildEvergreenTimberArch(glowTex);
-    archGroup.position.set(1.85, 0.42, 8.6);
-    archGroup.rotation.y = 0.2;
+    archGroup.position.set(0, 0, 19);
+    archGroup.traverse((object) => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
+        for (const mat of Array.isArray(object.material) ? object.material : [object.material]) {
+          mat.fog = false;
+        }
+      }
+    });
     scene.add(archGroup);
-    // Keep front gallery key light aligned with the angled ornament arch
-    archKeyLight.position.set(2.6, 5.6, 12.6);
+    archKeyLight.position.set(0, 5.6, 21.5);
 
     // === 3D GOLDEN SPARKLE BURST SYSTEM (triggered when clicking any 3D ornament) ===
     const sparklePool: Array<{
@@ -2719,15 +2798,11 @@ export function HeroTrainScene({
       driftSide: number;
       inTunnel: boolean;
     }> = [];
-    const steamTex = createSoftGlowTexture(
-      "rgba(238,246,250,0.6)",
-      "rgba(195,216,228,0.26)",
-      "rgba(180,200,210,0)"
-    );
+    const steamTex = createCloudTexture();
     const chimneyWorldPos = new THREE.Vector3()
       .copy(chimneyLocalOrigin)
       .applyMatrix4(loco.matrixWorld);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 48; i++) {
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: steamTex,
@@ -2737,13 +2812,14 @@ export function HeroTrainScene({
         })
       );
       scene.add(sp);
-      const t = i / 28;
-      const driftSide = ((i % 5) - 2) * 0.16;
+      const t = i / 48;
+      sp.material.rotation = i * 2.4;
+      const driftSide = ((i % 5) - 2) * 0.27;
       steamPuffs.push({
         sprite: sp,
         pos: new THREE.Vector3(
           chimneyWorldPos.x - locoWorldTan.x * t * 8.5,
-          chimneyWorldPos.y + t * 3.2,
+          chimneyWorldPos.y + Math.sqrt(t) * 2.4 + driftSide * t,
           chimneyWorldPos.z - locoWorldTan.z * t * 8.5 + driftSide * 0.8
         ),
         vel: new THREE.Vector3(
@@ -2758,8 +2834,8 @@ export function HeroTrainScene({
       });
     }
 
-    // === 3D SWIRLING SNOW PARTICLES (840 soft snowflakes covering entire alpine valley) ===
-    const snowCount = 840;
+    // === 3D SWIRLING SNOW PARTICLES ===
+    const snowCount = 1640;
     const snowPositions = new Float32Array(snowCount * 3);
     const snowSpeeds = new Float32Array(snowCount);
     for (let i = 0; i < snowCount; i++) {
@@ -2775,7 +2851,7 @@ export function HeroTrainScene({
       new THREE.PointsMaterial({
         map: snowTex,
         color: 0xf7fbff,
-        size: 0.24,
+        size: 0.17,
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
@@ -2810,6 +2886,10 @@ export function HeroTrainScene({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.buttons && Math.hypot(e.clientX - downX, e.clientY - downY) > 3) {
+        stopAutoPreset();
+        return;
+      }
       const hit = getHitObject(e.clientX, e.clientY);
       const isInteractive = Boolean(
         hit && (hit.object.userData.ornamentBrand || hit.object.userData.isTrain)
@@ -2827,13 +2907,13 @@ export function HeroTrainScene({
       const brand = hit.object.userData.ornamentBrand as OrnamentBrand | undefined;
       if (brand) {
         const ctrl = archOrnaments.find((o) => o.brand === brand);
-        if (ctrl) {
+        if (ctrl && !prefersReduced) {
           ctrl.swingAmp = 0.52;
           ctrl.swingAge = 0;
           ctrl.spinBoost = Math.PI * 2.2;
           ctrl.ornament.getWorldPosition(ctrl.worldCenter);
           spawnSparkleBurst(ctrl.worldCenter);
-        } else {
+        } else if (!prefersReduced) {
           const wp = new THREE.Vector3();
           treeTopper.getWorldPosition(wp);
           spawnSparkleBurst(wp);
@@ -2858,26 +2938,24 @@ export function HeroTrainScene({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      redrawRef.current?.();
     };
     window.addEventListener("resize", handleResize);
 
     // === CAMERA PRESET TARGETS ===
     const desiredCamPos = new THREE.Vector3();
     const desiredTarget = new THREE.Vector3();
-    let wheelPhase = 0;
-    const steamNormal = new THREE.Color(0xffffff);
+    let travel = 0;
+    const steamNormal = new THREE.Color(0xe6f2ff);
     const steamGold = new THREE.Color(0xffe09a);
     const steamMix = new THREE.Color();
 
     let rafId = 0;
-    let lastTime = performance.now();
+    // A frame timestamp may precede scene setup when both share a browser tick.
+    let lastTime: number | undefined;
     let elapsedTotal = 1.5;
 
     const updateFrame = (elapsed: number, delta: number) => {
-      // Update aurora GLSL shaders
-      aurora1.uniforms.uTime.value = elapsed;
-      aurora2.uniforms.uTime.value = elapsed * 0.92;
-
       // Smoothly decay interactive whistle & flurry burst
       if (burstPowerRef.current > 0.001) {
         burstPowerRef.current = Math.max(0, burstPowerRef.current - delta * 0.3);
@@ -2885,12 +2963,16 @@ export function HeroTrainScene({
       const burst = burstPowerRef.current;
 
       // Continuously glide the Droid Express around the closed 3D alpine railway loop (zero teleporting)
-      const trainSpeed = prefersReduced ? 0 : 2.0 + burst * 2.4;
+      const wide = presetRef.current === "viaduct";
+      const openSpan = Math.min(locoU, 1 - locoU) * loopLength;
+      const cruise = wide ? THREE.MathUtils.lerp(.72, 2.5, smoothstep01((openSpan - 8) / 10)) : 2.6;
+      const trainSpeed = prefersReduced ? 0 : cruise + burst * 2.4;
       locoU = wrapUnit(locoU + (trainSpeed * delta) / loopLength);
       updateConsistOnSpline(elapsed, burst);
 
-      wheelPhase += delta * (2.85 + burst * 4.5);
-      for (const w of wheels) w.rotation.z = -wheelPhase;
+      travel += trainSpeed * delta;
+      const wheelPhase = -travel / .56;
+      for (const w of wheels) w.rotation.z = -travel / w.userData.radius;
       for (const rod of connectingRods) {
         rod.position.x = -0.35 + Math.cos(wheelPhase) * 0.16;
         rod.position.y = 0.56 + Math.sin(wheelPhase) * 0.14;
@@ -2908,28 +2990,29 @@ export function HeroTrainScene({
         if (puff.age >= puff.life) {
           puff.age -= puff.life;
           puff.pos.copy(chimneyWorldPos);
-          const trailSpeed = 1.3 + burst * 0.9;
+          const trailSpeed = 1.68 + burst * 0.9;
           puff.vel.set(
             -locoWorldTan.x * trailSpeed + locoOutNorm.x * puff.driftSide,
-            1.15 + burst * 1.1,
+            .69 + puff.driftSide * .38 + burst * 1.1,
             -locoWorldTan.z * trailSpeed + locoOutNorm.z * puff.driftSide
           );
           puff.inTunnel = locoInTunnel;
         }
         const t = puff.age / puff.life;
         puff.pos.addScaledVector(puff.vel, delta);
+        puff.pos.y += delta * 1.45 * Math.exp(-8 * t);
         // Keep steam billowing cleanly inside the vaulted stone ceiling while under a tunnel
         if (puff.inTunnel && puff.pos.y > 5.85) {
           puff.pos.y = 5.85;
         }
         puff.sprite.position.copy(puff.pos);
-        const s = 0.85 + t * (puff.inTunnel ? 2.4 : 3.6 + burst * 2.2);
+        puff.sprite.position.y += .17 * Math.sin(10 * t + puff.driftSide) * (1 + t);
+        const s = .58 + Math.sqrt(t) * (puff.inTunnel ? 1.5 : 3.8 + burst * 1.5);
         puff.sprite.scale.set(s, s * 0.88, 1);
         const smat = puff.sprite.material as THREE.SpriteMaterial;
         smat.color.copy(steamMix);
         smat.opacity =
-          Math.sin(t * Math.PI) *
-          (puff.inTunnel ? 0.34 : 0.48 + burst * 0.34);
+          (1 - t) ** 1.55 * (puff.inTunnel ? .17 : .25 + burst * .3);
       }
 
       // Gently sway + spring-damped click-swing the 4 3D brand ornaments on the pine arch
@@ -2946,8 +3029,8 @@ export function HeroTrainScene({
         if (item.spinBoost > 0.01) {
           item.spinBoost *= Math.exp(-delta * 2.8);
         }
-        item.pivot.rotation.z = idleZ + springZ + burst * Math.sin(elapsed * 8 + item.basePhase) * 0.14;
-        item.ornament.rotation.y = idleY + item.spinBoost + burst * Math.PI * 1.5;
+        item.pivot.rotation.z = prefersReduced ? 0 : idleZ + springZ + burst * Math.sin(elapsed * 8 + item.basePhase) * 0.14;
+        item.ornament.rotation.y = prefersReduced ? 0 : idleY + item.spinBoost + burst * Math.PI * 1.5;
       }
 
       // Subtle fairy-light twinkle pulse on the 3D evergreen arch
@@ -2957,7 +3040,7 @@ export function HeroTrainScene({
           1.85 + 0.75 * Math.sin(elapsed * 2.8 + i * 0.65) + burst * 1.4;
       }
 
-      treeTopper.rotation.y = Math.sin(elapsed * 0.75) * 0.4 + burst * Math.PI * 1.5;
+      treeTopper.rotation.y = prefersReduced ? 0 : Math.sin(elapsed * 0.75) * 0.4 + burst * Math.PI * 1.5;
 
       // Update 3D sparkle burst particles
       for (const p of sparklePool) {
@@ -2993,82 +3076,58 @@ export function HeroTrainScene({
       }
       snowGeo.attributes.position.needsUpdate = true;
 
-      // Frame-rate independent smooth camera preset transitions & continuous spline locomotive tracking
-      const blend = 1 - Math.exp(-delta * 5.5);
-      const activePreset = presetRef.current;
-      if (activePreset === "locomotive") {
-        const previewU = wrapUnit(locoU + 5.4 / loopLength);
-        // Keep open-track corridor at sideOffset = 4.1 (strictly in front of ornament arch posts at z >= 6.96
-        // and canyon spruces at z >= 5.7), easing smoothly to 1.8 inside the 8.0-wide x 7.2-high tunnel vaults
-        const tunnelFactor = Math.max(
-          getTunnelFactor(locoU, 0.062),
-          getTunnelFactor(previewU, 0.062)
-        );
-        const aheadDist = THREE.MathUtils.lerp(5.1, 5.75, tunnelFactor);
-        const sideOffset = THREE.MathUtils.lerp(4.1, 1.8, tunnelFactor);
-        const camY = THREE.MathUtils.lerp(2.65, 2.55, tunnelFactor);
-
-        const camU = wrapUnit(locoU + aheadDist / loopLength);
-        sampleLoopFrame(trackCurve, camU, camTrackPos, camTrackTan, camTrackOutNorm);
-
-        desiredTarget.set(
-          locoWorldPos.x + locoWorldTan.x * 0.55,
-          1.85,
-          locoWorldPos.z + locoWorldTan.z * 0.55
-        );
-        desiredCamPos.set(
-          camTrackPos.x + camTrackOutNorm.x * sideOffset,
-          camY,
-          camTrackPos.z + camTrackOutNorm.z * sideOffset
-        );
-        if (transitionActiveRef.current) {
-          // When flying in from behind the foreground ornament arch (z > 6.4), route both camera
-          // and gaze cleanly through the wide open center beneath the ornaments so neither side post
-          // can ever enter the sightline on any frame
-          const flyInBlend = 1 - Math.exp(-delta * 8.5);
-          if (camera.position.z > 6.4 && desiredCamPos.z <= 5.0) {
-            const safeX = THREE.MathUtils.clamp(desiredCamPos.x, -2.5, 5.4);
-            const safeTargetX = THREE.MathUtils.clamp(desiredTarget.x, -3.5, 8.2);
-            camera.position.x = THREE.MathUtils.lerp(camera.position.x, safeX, flyInBlend);
-            camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredCamPos.y, flyInBlend);
-            camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredCamPos.z, flyInBlend);
-            controls.target.x = THREE.MathUtils.lerp(controls.target.x, safeTargetX, flyInBlend);
-            controls.target.y = THREE.MathUtils.lerp(controls.target.y, desiredTarget.y, flyInBlend);
-            controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTarget.z, flyInBlend);
-          } else {
-            camera.position.lerp(desiredCamPos, flyInBlend);
-            controls.target.lerp(desiredTarget, Math.min(1, flyInBlend * 1.15));
-          }
-        }
-      } else if (transitionActiveRef.current) {
-        if (activePreset === "ornaments") {
-          desiredCamPos.set(3.2, 5.15, 14.8);
-          desiredTarget.set(1.85, 5.35, 8.6);
+      if (transitionActiveRef.current) {
+        const portrait = THREE.MathUtils.clamp((1.32 - camera.aspect) * 1.3, 0, 1);
+        const gallery = presetRef.current === "ornaments";
+        let fieldOfView = 42;
+        if (gallery) {
+          desiredCamPos.set(0, 4.85, 19 + Math.max(9.7, 12.2 / camera.aspect));
+          desiredTarget.set(0, 4.82, 19);
         } else {
-          desiredCamPos.copy(defaultCamPos);
-          desiredTarget.copy(defaultTarget);
+          // Use the forward wheel path for the lens as well as the train: on approach
+          // to a tunnel the longer establishing shot contracts before the portal.
+          const lead = wide ? 8.55 + portrait * 8 : 8.15 + portrait * 5.1;
+          const side = wide ? 9.28 - portrait * 3.55 : 5.3 - portrait * 2.05;
+          const blendTunnel = Math.max(
+            getTunnelFactor(locoU, .068),
+            getTunnelFactor(wrapUnit(locoU + Math.min(lead, 9.4) / loopLength), .068),
+            getTunnelFactor(wrapUnit(locoU + 5.75 / loopLength), .068)
+          );
+          fieldOfView += (2 + portrait * (wide ? 13 : 8)) * blendTunnel;
+          const ahead = THREE.MathUtils.lerp(lead, 9.05 + portrait * 1.25, blendTunnel);
+          const lateral = THREE.MathUtils.lerp(side, 1.72, blendTunnel);
+          const aim = THREE.MathUtils.lerp(wide ? -2.65 + portrait * 3.95 : .58, .74, blendTunnel);
+          sampleLoopFrame(trackCurve, locoU + ahead / loopLength, camTrackPos, camTrackTan, camTrackOutNorm);
+          desiredTarget.copy(locoWorldPos).addScaledVector(locoWorldTan, aim);
+          desiredTarget.y = THREE.MathUtils.lerp(wide ? 2.42 + portrait * .23 : 1.93, 1.92, blendTunnel);
+          desiredCamPos.copy(camTrackPos).addScaledVector(camTrackOutNorm, lateral);
+          desiredCamPos.y = THREE.MathUtils.lerp(wide ? 3.22 + portrait * .55 : 2.63, 2.65, blendTunnel);
         }
-        camera.position.lerp(desiredCamPos, blend);
-        controls.target.lerp(desiredTarget, blend);
-        if (
-          camera.position.distanceTo(desiredCamPos) < 0.06 &&
-          controls.target.distanceTo(desiredTarget) < 0.06
-        ) {
-          transitionActiveRef.current = false;
+        const ease = prefersReduced || delta === 0 ? 1 : 1 - Math.exp(-delta * 6.5);
+        if (Math.abs(camera.fov - fieldOfView) > .001) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, fieldOfView, ease);
+          camera.updateProjectionMatrix();
         }
+        camera.position.lerp(desiredCamPos, ease);
+        controls.target.lerp(desiredTarget, ease);
       }
-
       controls.update();
     };
 
-    // Render crisp initial hero frame immediately
-    updateFrame(elapsedTotal, 0.016);
-    renderer.render(scene, camera);
-
-    if (!prefersReduced) {
+    const renderPreset = () => {
+      updateFrame(elapsedTotal, 0);
+      renderer.render(scene, camera);
+    };
+    const renderOrbit = () => renderer.render(scene, camera);
+    renderPreset();
+    container.appendChild(renderer.domElement);
+    if (prefersReduced) {
+      redrawRef.current = renderPreset;
+      controls.addEventListener("change", renderOrbit);
+    } else {
       const animate = (now: number) => {
         rafId = window.requestAnimationFrame(animate);
-        const delta = Math.min((now - lastTime) / 1000, 0.05);
+        const delta = Math.min((now - (lastTime ?? now)) / 1000, 0.05);
         lastTime = now;
         elapsedTotal += delta;
         updateFrame(elapsedTotal, delta);
@@ -3078,40 +3137,33 @@ export function HeroTrainScene({
     }
 
     return () => {
+      redrawRef.current = null;
+      controls.removeEventListener("change", renderOrbit);
       window.cancelAnimationFrame(rafId);
-      controls.removeEventListener("start", stopAutoPreset);
+      renderer.domElement.removeEventListener("wheel", stopAutoPreset);
+      renderer.domElement.removeEventListener("keydown", orbitByKey);
       controls.dispose();
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("resize", handleResize);
-      renderer.dispose();
+      const textures = new Set<THREE.Texture>();
+      if (scene.environment) textures.add(scene.environment);
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material?.dispose();
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
+          obj.geometry.dispose();
+          if (obj instanceof THREE.InstancedMesh) obj.dispose();
+          for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+            if (mat.map) textures.add(mat.map);
+            mat.dispose();
           }
         }
       });
+      textures.forEach((map) => map.dispose());
+      renderer.dispose();
+      renderer.domElement.remove();
     };
   }, []);
-
-  if (webglFailed) {
-    return (
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          background:
-            "radial-gradient(ellipse 75% 60% at 62% 28%, rgba(79,181,164,0.28), transparent 60%), radial-gradient(circle at 65% 60%, rgba(245,166,75,0.25), transparent 45%), linear-gradient(180deg, #030910 0%, #0d222b 65%, #061016 100%)",
-        }}
-        aria-hidden="true"
-      />
-    );
-  }
 
   return (
     <div
@@ -3122,8 +3174,8 @@ export function HeroTrainScene({
         width: "100%",
         height: "100%",
       }}
-      aria-label="Full-viewport interactive 3D Alpine Midnight Express world with aurora sky, stone viaduct, steam train, and four sculpted 3D brand ornaments"
-      role="img"
+      aria-label="Droid Express crossing the alpine viaduct"
+      role="group"
     />
   );
 }

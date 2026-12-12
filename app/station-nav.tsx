@@ -9,19 +9,18 @@ export function StationNav() {
 
   return (
     <nav className="site-nav" aria-label="Night Shift stations">
-      {stations.map(({ id, code, href, name, shortName }) => {
+      {stations.map(({ code, href, name, theme }) => {
         const active = pathname === href || pathname?.startsWith(`${href}/`);
         return (
           <Link
             key={href}
             href={href}
-            aria-label={`Stop ${code}: ${name}`}
+            aria-label={`Stop ${code}: ${name}, ${theme}`}
             aria-current={active ? "page" : undefined}
-            title={`Stop ${code} — ${name}`}
-            className={`site-nav-link${id === "finale" ? " site-nav-link-finale" : ""}`}
+            className="site-nav-link"
           >
             <span className="site-nav-code">{code}</span>
-            <span className="site-nav-name">{shortName}</span>
+            <span className="site-nav-name">{theme}</span>
           </Link>
         );
       })}

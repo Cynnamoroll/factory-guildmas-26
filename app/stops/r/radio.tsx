@@ -1,360 +1,316 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ORNAMENT_GIFT_TAGS, type BrandOrnamentKind } from "../../components/three-ornaments";
 import CarriageWindow from "./carriage-window";
 import Oscilloscope from "./oscilloscope";
-import RadioCarScene, {
-  type CameraPresetId,
-  type OrnamentClickPayload,
-} from "./RadioCarScene";
+import RadioCarScene, { type CameraPresetId } from "./RadioCarScene";
 import { RadioSynth } from "./radio-audio";
-import {
-  CHANNELS,
-  DEFAULT_CHANNEL_INDEX,
-  OFFICIAL_REPLAY_URL,
-  OFFICIAL_STOP_R_URL,
-} from "./stations-data";
+import { CHANNELS, DEFAULT_CHANNEL_INDEX, OFFICIAL_REPLAY_URL, OFFICIAL_STOP_R_URL } from "./stations-data";
 import styles from "./radio.module.css";
 
-const CAMERA_LABELS: Array<{ id: CameraPresetId; label: string }> = [
-  { id: "lounge", label: "Observation Lounge" },
-  { id: "ornaments", label: "Window & Ornaments" },
-  { id: "radio", label: "Vacuum-Tube Radio" },
-];
+const CAMERAS = {
+  lounge: "Observation Lounge",
+  radio: "Vacuum-Tube Radio",
+  ornaments: "Window & Ornaments",
+};
 
 export default function Radio() {
   const [index, setIndex] = useState(DEFAULT_CHANNEL_INDEX);
-  const [audioOn, setAudioOn] = useState(false); // STRICTLY muted by default — zero autoplay
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("lounge");
-  const [passOpen, setPassOpen] = useState(false);
-  const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const [skyActionTick, setSkyActionTick] = useState(0);
-  const [activeTag, setActiveTag] = useState<OrnamentClickPayload | null>(null);
-
-  const synthRef = useRef<RadioSynth | null>(null);
-  const tagTimerRef = useRef<number | null>(null);
-
+  const [audioOn, setAudioOn] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const [preset, setPreset] = useState<CameraPresetId>("lounge");
+  const [fallback, setFallback] = useState(false);
+  const [wish, setWish] = useState(0);
+  const [tag, setTag] = useState<BrandOrnamentKind | null>(null);
+  const [panel, setPanel] = useState<"tuner" | "car" | null>(null);
+  const synth = useRef<RadioSynth | null>(null);
+  const footer = useRef<HTMLElement>(null);
   const channel = CHANNELS[index];
   const last = CHANNELS.length - 1;
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(mq.matches);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(motion.matches);
     update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setPassOpen(false);
-        setActiveTag(null);
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, []);
-
-  useEffect(() => {
+    motion.addEventListener("change", update);
     return () => {
-      if (tagTimerRef.current) window.clearTimeout(tagTimerRef.current);
-      synthRef.current?.dispose();
-      synthRef.current = null;
+      motion.removeEventListener("change", update);
+      synth.current?.dispose();
+      synth.current = null;
     };
   }, []);
 
-  const selectChannel = useCallback(
-    (nextIndex: number) => {
-      const clamped = Math.max(0, Math.min(last, nextIndex));
-      if (clamped === index) return;
-      setIndex(clamped);
-      if (audioOn && synthRef.current) {
-        synthRef.current.tuneTo(CHANNELS[clamped], true);
+  useEffect(() => {
+    if (!tag) return;
+    const timer = window.setTimeout(() => setTag(null), 5600);
+    return () => window.clearTimeout(timer);
+  }, [tag]);
+
+  useEffect(() => {
+    const outside = (e: Event) => {
+      if (!footer.current?.contains(e.target as Node)) {
+        setPanel(null);
+        // A touch tap focuses the main landmark after pointerup opens the ornament tag.
+        if (e.type === "pointerdown") setTag(null);
       }
-    },
-    [audioOn, index, last]
-  );
-
-  const toggleAudio = () => {
-    if (!synthRef.current) {
-      synthRef.current = new RadioSynth();
-    }
-    const next = !audioOn;
-    const active = synthRef.current.setEnabled(next, channel);
-    setAudioOn(active);
-  };
-
-  const triggerSkyMagic = useCallback(() => {
-    setSkyActionTick((t) => t + 1);
-    if (audioOn && synthRef.current) {
-      synthRef.current.playStarChime();
-    }
-  }, [audioOn]);
-
-  const handleWindowMagic = useCallback(() => {
-    if (audioOn && synthRef.current) {
-      synthRef.current.playStarChime();
-    }
-  }, [audioOn]);
-
-  const handleOrnamentClick = useCallback(
-    (payload: OrnamentClickPayload) => {
-      setActiveTag(payload);
-      if (tagTimerRef.current) window.clearTimeout(tagTimerRef.current);
-      tagTimerRef.current = window.setTimeout(() => setActiveTag(null), 5500);
-      if (audioOn && synthRef.current) {
-        synthRef.current.playStarChime();
+    };
+    const keyboard = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setTag(null);
+        if (panel) document.getElementById(`radio-${panel}`)?.focus();
+        else if (!tag) setPreset("lounge");
+        setPanel(null);
       }
-    },
-    [audioOn]
-  );
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", keyboard);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", keyboard);
+    };
+  }, [panel, tag]);
 
-  const handleWebGLFallback = useCallback(() => {
-    setWebglUnavailable(true);
-  }, []);
+  function tune(next: number) {
+    if (next === index || !CHANNELS[next]) return;
+    setIndex(next);
+    synth.current?.tuneTo(CHANNELS[next]);
+  }
 
+  function audio() {
+    synth.current ??= new RadioSynth();
+    setAudioOn(synth.current.setEnabled(!audioOn, channel));
+  }
+
+  function closeViews() {
+    if (panel === "car") document.getElementById("radio-car")?.focus();
+    setPanel(null);
+  }
+
+  function showTag(brand: BrandOrnamentKind) {
+    closeViews();
+    setTag(brand);
+    synth.current?.playStarChime();
+  }
+
+  function shootingStar() {
+    setWish((t) => t + 1);
+    closeViews();
+    synth.current?.playStarChime();
+  }
+
+  const lounge = preset === "lounge" || fallback;
   return (
-    <div className={styles.viewport}>
-      <h1 className={styles.srOnly} id="radio-title">
-        Stop R — Radio Car 3D Luxury Sleeper Observation Lounge
-      </h1>
-
-      {/* Full-Viewport 100vw x 100vh 3D Luxury Sleeper Carriage World (or graceful 2D fallback) */}
-      {!webglUnavailable ? (
+    <div className={styles.viewport} data-fallback={fallback}>
+      {!fallback ? (
         <RadioCarScene
-          channel={channel}
-          channelIndex={index}
-          cameraPreset={cameraPreset}
-          reducedMotion={reducedMotion}
+          index={index}
+          preset={preset}
+          reducedMotion={reduced}
           audioOn={audioOn}
-          skyActionTick={skyActionTick}
-          onSelectChannel={selectChannel}
-          onOrnamentClick={handleOrnamentClick}
-          onWindowMagic={handleWindowMagic}
-          onWebGLFallback={handleWebGLFallback}
+          wish={wish}
+          ornament={tag}
+          onSelect={tune}
+          onTag={showTag}
+          onWish={shootingStar}
+          onFallback={() => setFallback(true)}
         />
       ) : (
-        <div className={styles.fallbackBackdrop}>
-          <div className={styles.fallbackFrame}>
-            <CarriageWindow
-              channel={channel}
-              detentIndex={index}
-              reducedMotion={reducedMotion}
-              onWindowSparkle={handleWindowMagic}
-            />
-            <p className={styles.fallbackNote}>
-              3D WebGL view unavailable on this device — showing cozy 2D observation window.
-            </p>
-          </div>
+        <div className={styles.fallbackFrame}>
+          <CarriageWindow
+            channel={channel}
+            detentIndex={index}
+            reducedMotion={reduced}
+            onWindowSparkle={shootingStar}
+          />
         </div>
       )}
-
-      {/* Top-Left Floating Camera Preset Pill */}
-      {!webglUnavailable ? (
-        <div className={styles.topLeftHud} role="group" aria-label="Carriage camera views">
-          <span className={styles.hudBadge}>CAR 02 · RADIO CAR</span>
-          <div className={styles.cameraPills}>
-            {CAMERA_LABELS.map((cam) => {
-              const active = cameraPreset === cam.id;
-              return (
-                <button
-                  key={cam.id}
-                  type="button"
-                  className={`${styles.cameraBtn} ${active ? styles.cameraBtnActive : ""}`}
-                  aria-pressed={active}
-                  onClick={() => setCameraPreset(cam.id)}
-                >
-                  {cam.label}
-                </button>
-              );
-            })}
+      <div className={styles.shade} data-lounge={lounge} />
+      {lounge ? (
+        <div className={styles.intro}>
+          <div className={styles.label}>Stop R &nbsp;·&nbsp; Livestream</div>
+          <h1 className="rail-title">Radio Car</h1>
+          <p>Catch the word in Factory’s Dec 2 replay. Sign in at the official stop to enter it.</p>
+          <div className={styles.links}>
+            <a className="rail-action" target="_blank" rel="noopener noreferrer" href={OFFICIAL_REPLAY_URL}>
+              Watch replay
+            </a>
+            <a
+              className="rail-secondary"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={OFFICIAL_STOP_R_URL}
+            >
+              Official stop ↗
+            </a>
           </div>
         </div>
-      ) : null}
-
-      {/* Top-Right Collapsible Official Stop R Boarding Pass Popover Trigger */}
-      <div className={styles.topRightHud}>
+      ) : (
         <button
           type="button"
-          className={`${styles.passTriggerBtn} ${passOpen ? styles.passTriggerOpen : ""}`}
-          aria-expanded={passOpen}
-          aria-controls="official-stop-r-pass"
-          onClick={() => setPassOpen((open) => !open)}
+          className={`rail-secondary ${styles.back}`}
+          onClick={() => setPreset("lounge")}
         >
-          <span className={styles.passSealDot} aria-hidden="true" />
-          <span>Official Stop R Replay &amp; Form</span>
-          <span aria-hidden="true">{passOpen ? "▴" : "▾"}</span>
+          ← Radio Car
         </button>
+      )}
 
-        {passOpen ? (
-          <aside
-            id="official-stop-r-pass"
-            className={styles.passPopover}
-            aria-label="Official Stop R compliance boarding pass"
-          >
-            <div className={styles.passHeaderRow}>
-              <span className={styles.passKicker}>OFFICIAL STOP R BOARDING PASS</span>
-              <span className={styles.passStamp}>UNOFFICIAL VIGNETTE · NO STAMP HERE</span>
-            </div>
-            <h2 className={styles.passTitle}>Complete Stop R on Factory’s Official Site</h2>
-            <p className={styles.passCopy}>
-              This 3D sleeper carriage is an unofficial Guildmas companion vignette. Tuning the
-              shortwave radio does not earn a stamp, and the real secret word is never published or
-              stored here. Watch Factory’s Dec 2 <code>@FactoryDevs</code> livestream replay, catch
-              the spoken word, and submit it after signing in on Factory’s official Stop R page.
-            </p>
-            <div className={styles.passActions}>
-              <a
-                href={OFFICIAL_REPLAY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.passPrimaryBtn}
-              >
-                Watch @FactoryDevs Replay <span aria-hidden="true">↗</span>
-              </a>
-              <a
-                href={OFFICIAL_STOP_R_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.passSecondaryBtn}
-              >
-                Open Official Stop R Form <span aria-hidden="true">↗</span>
-              </a>
-            </div>
-          </aside>
-        ) : null}
-      </div>
-
-      {/* Interactive 3D Ornament Gift-Tag Toast */}
-      {activeTag ? (
-        <div className={styles.ornamentToast} role="status" aria-live="polite">
-          <div className={styles.ornamentToastTag}>
-            <span className={styles.ornamentToastKicker}>HANGING ORNAMENT GIFT TAG</span>
-            <strong>{activeTag.title}</strong>
-            <span>{activeTag.note}</span>
-          </div>
+      <footer ref={footer} className={styles.footer} aria-label="Shortwave radio tuner controls">
+        {tag && (
           <button
+            className={styles.tag}
             type="button"
-            className={styles.ornamentToastClose}
             aria-label="Dismiss gift tag"
-            onClick={() => setActiveTag(null)}
+            onClick={() => setTag(null)}
           >
+            <span role="status">
+              <strong>{ORNAMENT_GIFT_TAGS[tag].title}</strong> · {ORNAMENT_GIFT_TAGS[tag].note}
+            </span>{" "}
             ×
           </button>
-        </div>
-      ) : null}
-
-      {/* Sleek Floating Translucent Glass-and-Brass Bottom Radio Tuner Dock */}
-      <section className={styles.tunerDock} aria-label="Shortwave radio tuner controls">
-        {/* Upper Dock Row: Readout, Live Dispatch, Mini Waveform, Shooting Star, Opt-In Audio */}
-        <div className={styles.dockTopRow}>
-          <div className={styles.dockStationMeta}>
-            <div className={styles.dockFreqGroup}>
-              <strong className={styles.dockFreq}>{channel.freqLabel}</strong>
-              <span className={styles.dockUnit}>MHz</span>
-              <span className={styles.dockCallsign}>{channel.callsign}</span>
-            </div>
-            <span
-              className={`${styles.carolPill} ${audioOn ? styles.carolPillPlaying : ""}`}
-              title={`${channel.carolTitle} (${channel.carolCredit})`}
-              aria-live="polite"
-            >
-              <span className={styles.carolNote} aria-hidden="true">
-                ♪
-              </span>
-              <span className={styles.carolTitle}>{channel.carolTitle}</span>
-              <span className={styles.carolTag}>· Public Domain</span>
+        )}
+        <div className={styles.player}>
+          <button
+            type="button"
+            className={styles.play}
+            onClick={audio}
+            aria-pressed={audioOn}
+            aria-label={audioOn ? "Audio: On" : "Audio: Off"}
+            title={audioOn ? "Mute radio" : "Play carol"}
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">
+              <path d={audioOn ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M6 3 21 12 6 21Z"} />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className={styles.now}
+            aria-expanded={panel === "tuner"}
+            aria-controls="radio-stations"
+            id="radio-tuner"
+            onClick={() => {
+              setTag(null);
+              setPanel(panel === "tuner" ? null : "tuner");
+            }}
+          >
+            <span className={styles.label}>
+              {channel.freqLabel} MHz · {audioOn ? "On air" : "Audio off"}
             </span>
-            <div className={styles.dockDispatch} aria-live="polite" aria-atomic="true">
-              <strong>{channel.name}:</strong> {channel.signal}
-            </div>
-          </div>
-
-          <div className={styles.dockUtilities}>
-            <Oscilloscope channel={channel} reducedMotion={reducedMotion} compact />
-
-            <button
-              type="button"
-              className={styles.magicBtn}
-              onClick={triggerSkyMagic}
-              title="Launch a shooting star and snow gust across the winter sky"
-            >
-              <span aria-hidden="true">✦</span>
-              <span>Shooting Star</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.audioBtn} ${audioOn ? styles.audioBtnOn : ""}`}
-              aria-pressed={audioOn}
-              onClick={toggleAudio}
-            >
-              <span className={styles.audioLed} aria-hidden="true" />
-              <span>{audioOn ? "Audio: On" : "Audio: Off"}</span>
-            </button>
-          </div>
+            <span aria-live="polite">
+              {channel.carolTitle} <span aria-hidden="true">⌃</span>
+            </span>
+          </button>
+          <button
+            className={styles.step}
+            type="button"
+            disabled={index === 0}
+            onClick={() => tune(index - 1)}
+            aria-label="Previous frequency"
+          >
+            ‹
+          </button>
+          <button
+            className={styles.step}
+            type="button"
+            disabled={index === last}
+            onClick={() => tune(index + 1)}
+            aria-label="Next frequency"
+          >
+            ›
+          </button>
         </div>
-
-        {/* Lower Dock Row: 5 Engraved Brass Presets + Smooth Accessible Frequency Slider */}
-        <div className={styles.dockBottomRow}>
-          <div className={styles.presetStrip} role="group" aria-label="Radio station presets">
-            {CHANNELS.map((ch, i) => {
-              const active = i === index;
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  className={`${styles.presetBtn} ${active ? styles.presetBtnActive : ""}`}
-                  aria-pressed={active}
-                  onClick={() => selectChannel(i)}
-                >
-                  <span className={styles.presetJewel} aria-hidden="true" />
-                  <strong className={styles.presetFreq}>{ch.freqLabel}</strong>
-                  <span className={styles.presetName}>{ch.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className={styles.dockSliderWrap}>
-            <label htmlFor="radio-dial" className={styles.srOnly}>
-              Tune radio frequency
-            </label>
-            <button
-              type="button"
-              className={styles.stepBtn}
-              aria-label="Previous frequency"
-              disabled={index === 0}
-              onClick={() => selectChannel(index - 1)}
-            >
-              −
-            </button>
+        {panel === "tuner" && (
+          <section id="radio-stations" className={styles.drawer} aria-label="Radio station presets">
+            <div className={styles.drawerHead}>
+              <h2>{channel.name}</h2>
+              <Oscilloscope channel={channel} reducedMotion={reduced} compact />
+            </div>
+            <p aria-live="polite">{channel.signal}</p>
+            {CHANNELS.map((station, i) => (
+              <button key={station.id} type="button" onClick={() => tune(i)} aria-pressed={i === index}>
+                <span>{station.freqLabel}</span>
+                {station.carolTitle}
+              </button>
+            ))}
             <input
-              id="radio-dial"
-              className={styles.rangeInput}
               type="range"
               min={0}
               max={last}
               step={1}
               value={index}
+              aria-label="Tune radio frequency"
               aria-valuetext={`${channel.freqLabel} megahertz, ${channel.name}, ${channel.carolTitle}`}
-              onChange={(event) => selectChannel(Number(event.currentTarget.value))}
+              onChange={(e) => tune(Number(e.currentTarget.value))}
             />
-            <button
-              type="button"
-              className={styles.stepBtn}
-              aria-label="Next frequency"
-              disabled={index === last}
-              onClick={() => selectChannel(index + 1)}
-            >
-              +
-            </button>
-          </div>
-        </div>
-      </section>
+            <p>
+              {channel.carolCredit} · Unofficial radio. No stamp here. Sign in at the official stop to
+              submit the word.
+            </p>
+          </section>
+        )}
+        <button
+          type="button"
+          className={styles.more}
+          aria-expanded={panel === "car"}
+          aria-controls="radio-views"
+          id="radio-car"
+          onClick={() => {
+            setTag(null);
+            setPanel(panel === "car" ? null : "car");
+          }}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M1 7h6m5 0h11M1 17h12m5 0h5" />
+            <circle cx="9.5" cy="7" r="2.5" />
+            <circle cx="15.5" cy="17" r="2.5" />
+          </svg>
+          <span>{fallback ? "Gift tags" : "Explore car"}</span>
+        </button>
+        {panel === "car" && (
+          <section
+            className={`${styles.drawer} ${styles.views}`}
+            id="radio-views"
+            aria-label="Explore Radio Car"
+          >
+            {!fallback && (
+              <>
+                <h2>Carriage views</h2>
+                {(Object.keys(CAMERAS) as CameraPresetId[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={preset === key}
+                    onClick={() => {
+                      setPreset(key);
+                      closeViews();
+                    }}
+                  >
+                    {CAMERAS[key]}
+                  </button>
+                ))}
+                <button type="button" onClick={shootingStar}>
+                  Shooting Star
+                </button>
+              </>
+            )}
+            <h2>Ornament tags</h2>
+            {(Object.keys(ORNAMENT_GIFT_TAGS) as BrandOrnamentKind[]).map((brand) => (
+              <button key={brand} type="button" onClick={() => showTag(brand)}>
+                {ORNAMENT_GIFT_TAGS[brand].title}
+              </button>
+            ))}
+          </section>
+        )}
+      </footer>
     </div>
   );
 }

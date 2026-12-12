@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { createHeirloomGlobe } from "../../components/HeirloomGlobe";
+import { pipedGable, winterBoughs, winterValley } from "./winter";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -68,6 +70,7 @@ export interface VillageCallbacks {
 }
 
 export interface VillageSceneHandle {
+  setInside: (value: boolean, instant?: boolean) => void;
   setSwitch: (id: SwitchId) => void;
   setDelivered: (delivered: readonly boolean[]) => void;
   startTrip: (id: SwitchId, willDeliver: boolean) => void;
@@ -77,6 +80,7 @@ export interface VillageSceneHandle {
   setActiveConsignmentColor: (accentHex: string) => void;
   setSkyMood: (mood: SkyMood) => void;
   cycleTreeLightMode: () => TreeLightMode;
+  playSnowman: () => void;
   triggerLocomotiveWhistle: () => void;
   triggerFireworksShow: () => void;
   triggerSnowFlurry: () => void;
@@ -234,12 +238,12 @@ export function mountVillageScene(
   // Renderer — Crisp, balanced twilight exposure
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
-    alpha: false,
+    alpha: true,
     powerPreference: "high-performance",
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.90;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -250,7 +254,7 @@ export function mountVillageScene(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x040b14);
-  scene.fog = new THREE.FogExp2(0x06101c, 0.0215);
+  scene.fog = new THREE.FogExp2(0x264771, 0.0245);
 
   // Subtle environment reflections so brass, obsidian glass, and custom ornaments gleam without washing out shadows
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -259,12 +263,36 @@ export function mountVillageScene(
   scene.environmentIntensity = 0.24;
   pmrem.dispose();
 
+  const globe = createHeirloomGlobe();
+  const room = new THREE.Scene();
+  room.environment = scene.environment;
+  room.environmentIntensity = .22;
+  room.add(globe.group);
+  const lens = new THREE.OrthographicCamera(-1,1,1,-1,.1,20);
+  lens.position.set(0,.94,9);
+  lens.lookAt(0,0,0);
+  const warm = new THREE.DirectionalLight(0xffcd8a,1.77);
+  warm.position.set(-4,3,2);
+  const cold = new THREE.DirectionalLight(0x8fbaff,1.73);
+  cold.position.set(3,2,-3);
+  const lamp = new THREE.PointLight(0xffab50,.163,1.3);
+  lamp.position.set(-.25,1.4,.62);
+  const trackLight = new THREE.PointLight(0xffae64,.156,1.25);
+  trackLight.position.set(.52,1.37,.45);
+  const softbox = new THREE.PointLight(0xffdbb0,.88,2.1);
+  softbox.position.set(.44,1.02,1.67);
+  room.add(warm,cold,lamp,trackLight,softbox);
+  let inside = false;
+  let dive = 0;
+  let radius = 1, footX = 0, footY = 0;
+
   // Camera + OrbitControls
   const initPreset = CAMERA_PRESETS[0];
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.15, 160);
   camera.position.set(...initPreset.position);
 
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enabled = false;
   controls.target.set(...initPreset.target);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
@@ -282,7 +310,7 @@ export function mountVillageScene(
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1024, 640), 0.24, 0.42, 1.04);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(1024, 640), 0.32, 0.47, 0.94);
   composer.addPass(bloomPass);
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
@@ -312,7 +340,9 @@ export function mountVillageScene(
     map: textures.icingMap,
     bumpMap: textures.icingBump,
     bumpScale: 0.035,
-    color: 0xdccbb0,
+    color: 0xffedcf,
+    emissive: 0x52280d,
+    emissiveIntensity: .43,
     roughness: 0.68,
     metalness: 0.02,
   });
@@ -328,7 +358,7 @@ export function mountVillageScene(
     map: textures.snowMap,
     bumpMap: textures.snowBump,
     bumpScale: 0.04,
-    color: 0x7b95b0,
+    color: 0x9dafdc,
     roughness: 0.88,
     metalness: 0.02,
   });
@@ -401,7 +431,7 @@ export function mountVillageScene(
   scene.add(plazaWarmLight);
 
   // Gentle focused accent light so the 4 refined tree ornaments catch crisp specular highlights
-  const ornamentFrontFill = new THREE.PointLight(0xffdfa8, 0.82, 5.4, 1.6);
+  const ornamentFrontFill = new THREE.PointLight(0xffdfa8, 1.02, 5.4, 1.6);
   ornamentFrontFill.position.set(0.0, 2.9, 1.65);
   scene.add(ornamentFrontFill);
 
@@ -417,6 +447,16 @@ export function mountVillageScene(
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(84, 40, 24), skyDomeMat);
   scene.add(skyDome);
 
+  const moon = new THREE.Group();
+  moon.position.set(-11.9,7.46,-28.5);
+  const disk = new THREE.Mesh(new THREE.SphereGeometry(1.19,48,32),
+    new THREE.MeshBasicMaterial({color:new THREE.Color(2.3,1.93,1.35)}));
+  const corona = new THREE.Mesh(new THREE.PlaneGeometry(9,9),
+    new THREE.MeshBasicMaterial({color:0xffdb98,map:textures.softGlowMap,transparent:true,
+      opacity:.45,depthWrite:false,blending:THREE.AdditiveBlending}));
+  moon.add(disk,corona);
+  scene.add(moon);
+
   const icicleMat = createCrystalIcicleMaterial();
 
   const mountainGroup = new THREE.Group();
@@ -425,9 +465,9 @@ export function mountVillageScene(
     const angle = (i / peakCount) * Math.PI * 2 + 0.12;
     const dist = 34 + ((i * 7) % 11);
     const isNorthBackdrop = Math.sin(angle) < -0.35;
-    const radius = 9.2 + ((i * 5) % 5) * 1.45;
+    const radius = 12.7 + ((i * 3) % 5) * 1.45;
     // Multi-ridge sculpted fBm alpine peaks framing the midnight horizon below the aurora
-    const height = (isNorthBackdrop ? 9.6 : 11.4) + ((i * 11) % 6) * 1.25;
+    const height = (isNorthBackdrop ? 7.3 : 10.2) + ((i * 11) % 6) * 1.08;
 
     const peak = createAlpineMountainMesh(radius, height, i * 1.73 + 2.1);
     peak.position.set(Math.cos(angle) * dist, -2.2, Math.sin(angle) * dist);
@@ -446,8 +486,8 @@ export function mountVillageScene(
   }
   const auroraRibbons: AuroraRibbon[] = [];
   const auroraConfigs = [
-    { z: -28, y: 10.2, width: 44, height: 5.8, colorA: 0x36e0b8, colorB: 0x7af5c4, phase: 0.0 },
-    { z: -33, y: 12.8, width: 52, height: 6.8, colorA: 0x4bc2e8, colorB: 0xf7cf74, phase: 2.1 },
+    { z: -32, y: 8.7, width: 69, height: 4.5, colorA: 0x36e0b8, colorB: 0x7af5c4, phase: 0.0 },
+    { z: -35, y: 10.2, width: 77, height: 6.8, colorA: 0x4bc2e8, colorB: 0xf7cf74, phase: 2.1 },
   ];
   for (const cfg of auroraConfigs) {
     const geo = new THREE.PlaneGeometry(cfg.width, cfg.height, 44, 6);
@@ -541,6 +581,15 @@ export function mountVillageScene(
   const snowPlateau = new THREE.Mesh(sculptedSnowGeo, snowMat);
   snowPlateau.receiveShadow = true;
   dioramaRoot.add(snowPlateau);
+  winterValley(dioramaRoot,snowMat,groundY);
+  const shade = new THREE.MeshBasicMaterial({map:textures.softGlowMap,color:0x180e20,
+    transparent:true,opacity:.74,depthWrite:false});
+  for(const [x,z,size] of [...ROUTES.map(r=>[r.buildingPos[0],r.buildingPos[2],6.6]),[0,-1.35,7.2]]) {
+    const patch=new THREE.Mesh(new THREE.PlaneGeometry(size,size),shade);
+    patch.rotation.x=-Math.PI/2;
+    patch.position.set(x,.149,z);
+    dioramaRoot.add(patch);
+  }
 
   // Raised circular cobblestone & frosted-icing central plaza around the Grand Tree
   const plazaBase = new THREE.Mesh(
@@ -781,6 +830,10 @@ export function mountVillageScene(
   const railGaugeHalf = 0.25;
   const sleeperGeo = new THREE.BoxGeometry(0.76, 0.055, 0.13);
   const ballastMat = new THREE.MeshStandardMaterial({ color: 0x2e3740, roughness: 0.95 });
+  const pilotRail = new THREE.MeshStandardMaterial({
+    color:0xd59734, emissive:0xffb443, emissiveIntensity:.74, roughness:.32, metalness:.58
+  });
+  const railPairs: THREE.Mesh<THREE.TubeGeometry,THREE.MeshStandardMaterial>[][]=[];
 
   trackCurves.forEach((curve, branchIdx) => {
     const samples = 56;
@@ -817,6 +870,7 @@ export function mountVillageScene(
     railL.castShadow = true;
     railR.castShadow = true;
     trackGroup.add(railL, railR);
+    railPairs.push([railL,railR]);
 
     const len = curve.getLength();
     const tieCount = Math.floor(len / 0.34);
@@ -1047,12 +1101,12 @@ export function mountVillageScene(
     { y: 4.22, r: 0.46, h: 0.76, boughs: 6 },
   ];
   const grandPineMatA = new THREE.MeshStandardMaterial({
-    color: 0x0d281e,
+    color: 0x103b2c,
     roughness: 0.88,
     metalness: 0.03,
   });
   const grandPineMatB = new THREE.MeshStandardMaterial({
-    color: 0x123226,
+    color: 0x1b463a,
     roughness: 0.86,
     metalness: 0.03,
   });
@@ -1082,7 +1136,7 @@ export function mountVillageScene(
       32
     );
     const mantle = new THREE.Mesh(mantleGeo, pineSnowMat);
-    mantle.position.y = tier.y + tier.h * 0.29;
+    mantle.position.y = tier.y + tier.h * 0.16;
     mantle.rotation.y = bough.rotation.y;
     mantle.receiveShadow = true;
     treeFoliageGroup.add(mantle);
@@ -1104,18 +1158,19 @@ export function mountVillageScene(
       }
     }
   });
+  winterBoughs(treeFoliageGroup,grandTiers,pineSnowMat);
   tagInteractive(treeFoliageGroup, { kind: "tree" });
   clickableRoots.push(treeFoliageGroup);
   treeGroup.add(treeFoliageGroup);
 
   // Single delicate fine warm-white fairy-light wire spiraled gracefully around the Grand Tree
   const spiralPts: THREE.Vector3[] = [];
-  const spiralSteps = 108;
+  const spiralSteps = 146;
   for (let i = 0; i <= spiralSteps; i++) {
     const u = i / spiralSteps;
     const sag = Math.abs(Math.sin(u * Math.PI * 16)) * 0.065 * (1 - u * 0.5);
     const y = 0.88 + u * 3.48 - sag;
-    const r = 2.02 * (1 - u * 0.78) + 0.07;
+    const r = 2.02 * (1 - u * 0.78) + 0.17;
     const a = u * Math.PI * 7.0;
     spiralPts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
   }
@@ -1138,7 +1193,7 @@ export function mountVillageScene(
     index: number;
   }
   const treeBulbs: TreeBulb[] = [];
-  const microBulbGeo = new THREE.SphereGeometry(0.031, 7, 7);
+  const microBulbGeo = new THREE.SphereGeometry(0.035, 7, 7);
   const bulbColors = [0xffe4a8, 0xfff4d6, 0xffc66e, 0xffe9b8];
   let treeBulbIdx = 0;
   for (let i = 2; i < spiralPts.length - 2; i += 2) {
@@ -1657,6 +1712,7 @@ export function mountVillageScene(
     deliveredParcel.visible = false;
     g.add(deliveredParcel);
 
+    pipedGable(g,icingMat,false);
     tagInteractive(g, { kind: "landmark", id: "a" });
     clickableRoots.push(g);
     dioramaRoot.add(g);
@@ -2290,6 +2346,7 @@ export function mountVillageScene(
     deliveredParcel.visible = false;
     g.add(deliveredParcel);
 
+    pipedGable(g,icingMat,true);
     tagInteractive(g, { kind: "landmark", id: "c" });
     clickableRoots.push(g);
     dioramaRoot.add(g);
@@ -2417,6 +2474,12 @@ export function mountVillageScene(
   ];
   evergreenPlacements.forEach(([tx, tz, scVal, tilt], i) => {
     const pine = createSnowFlockedPine(scVal, i + 1, pineSnowMat);
+    for (const child of pine.children) {
+      if(child instanceof THREE.Mesh && child.material===pineSnowMat) {
+        child.scale.set(1.24,1.56,1.24);
+        child.position.y-=.125*scVal;
+      }
+    }
     pine.position.set(tx, groundY(tx, tz) - 0.06, tz);
     pine.rotation.set(tilt * 0.6, i * 1.37, tilt);
     dioramaRoot.add(pine);
@@ -2946,7 +3009,7 @@ export function mountVillageScene(
   // =========================================================================
   // 3D SNOWFALL + SWIRLING SNOW FLURRY + FINALE GOLDEN STARDUST
   // =========================================================================
-  const snowCount = 520;
+  const snowCount = 850;
   const snowPos = new Float32Array(snowCount * 3);
   const snowVel = new Float32Array(snowCount * 3);
   for (let i = 0; i < snowCount; i++) {
@@ -2962,7 +3025,7 @@ export function mountVillageScene(
   const snowPointsMat = new THREE.PointsMaterial({
     map: textures.snowflakeMap,
     color: 0xe6f2ff,
-    size: 0.24,
+    size: 0.135,
     transparent: true,
     opacity: 0.78,
     depthWrite: false,
@@ -3057,17 +3120,17 @@ export function mountVillageScene(
   const SKY_MOOD_CONFIGS: Record<SkyMood, SkyMoodConfig> = {
     midnight: {
       bg: new THREE.Color(0x040b14),
-      fog: new THREE.Color(0x06101c),
+      fog: new THREE.Color(0x264771),
       skyTint: new THREE.Color(0xffffff),
-      hemiSky: new THREE.Color(0x4b74a8),
+      hemiSky: new THREE.Color(0x92add9),
       hemiGround: new THREE.Color(0x0b121b),
-      hemiIntensity: 0.22,
+      hemiIntensity: 0.37,
       moonColor: new THREE.Color(0x88b4e6),
-      moonIntensity: 0.56,
+      moonIntensity: 0.88,
       rimColor: new THREE.Color(0xff9c48),
-      rimIntensity: 0.22,
-      snowColor: new THREE.Color(0x8ea7c2),
-      auroraOpacity: 0.22,
+      rimIntensity: 0.43,
+      snowColor: new THREE.Color(0xa3b6d4),
+      auroraOpacity: 0.16,
     },
     starlight: {
       bg: new THREE.Color(0x050a1c),
@@ -3110,13 +3173,17 @@ export function mountVillageScene(
     durationMs: number;
   } | null = null;
 
-  controls.addEventListener("start", () => {
+  function releasePreset() {
     camTransition = null;
     if (activeCameraPreset !== null) {
       activeCameraPreset = null;
       callbacks.onCameraPresetChange?.(null);
     }
-  });
+  }
+
+  const onWheel = () => {
+    if(inside) releasePreset();
+  };
 
   function triggerLandmarkPlayfulEffect(id: SwitchId) {
     const idx = routeIndexById(id);
@@ -3212,7 +3279,6 @@ export function mountVillageScene(
   const pointerNdc = new THREE.Vector2();
   let pointerDownX = 0;
   let pointerDownY = 0;
-  let pointerDownTime = 0;
 
   function findInteractiveHit(clientX: number, clientY: number): InteractiveTag | null {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -3231,18 +3297,21 @@ export function mountVillageScene(
   const onPointerDown = (e: PointerEvent) => {
     pointerDownX = e.clientX;
     pointerDownY = e.clientY;
-    pointerDownTime = performance.now();
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    if (e.buttons !== 0) return;
+    if (!inside) return;
+    if (e.buttons !== 0) {
+      if (Math.hypot(e.clientX-pointerDownX,e.clientY-pointerDownY)>9) releasePreset();
+      return;
+    }
     const hit = findInteractiveHit(e.clientX, e.clientY);
     renderer.domElement.style.cursor = hit ? "pointer" : "grab";
   };
 
   const onPointerUp = (e: PointerEvent) => {
+    if (!inside) return;
     const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-    void pointerDownTime;
     if (dist > 9) return;
 
     const hit = findInteractiveHit(e.clientX, e.clientY);
@@ -3280,6 +3349,7 @@ export function mountVillageScene(
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointermove", onPointerMove);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
+  renderer.domElement.addEventListener("wheel",onWheel);
 
   function placeTrainAt(branchIdx: number, u: number) {
     const curve = trackCurves[branchIdx] ?? trackCurves[0];
@@ -3299,6 +3369,9 @@ export function mountVillageScene(
 
   function updateSwitchVisuals() {
     const route = ROUTES[selectedSwitchIdx] ?? ROUTES[0];
+    railPairs.forEach((pair,index)=>{
+      for(const rail of pair) rail.material = index===selectedSwitchIdx ? pilotRail : steelMat;
+    });
     switchLampMat.emissive.set(route.accent);
     switchLampMat.color.set(route.accent);
     switchLight.color.set(route.accent);
@@ -3316,7 +3389,7 @@ export function mountVillageScene(
     if (lodgeHearthSurge > 0) lodgeHearthSurge = Math.max(0, lodgeHearthSurge - dt);
 
     const clockSpeed = (deliveredState[1] ? 0.36 : 0.16) + (reducedMotion ? 0 : clockSpinBoost * 2.8);
-    clockAngleAccum += dt * clockSpeed;
+    if(!reducedMotion) clockAngleAccum += dt * clockSpeed;
 
     landmarks.forEach((lm, idx) => {
       const done = deliveredState[idx];
@@ -3401,21 +3474,42 @@ export function mountVillageScene(
   // =========================================================================
   // RESIZE & CONTEXT LOSS HANDLING
   // =========================================================================
-  let width = Math.max(1, container.clientWidth);
-  let height = Math.max(1, container.clientHeight);
+  let width = 0;
+  let height = 0;
+  let resizePending = true;
+
+  function frameCamera() {
+    const aspect = width / height;
+    const focus = activeCameraPreset === "tree" ? .92 : activeCameraPreset === "overview" ? 1.315 : .76;
+    const short = height < 440;
+    const clearance = short ? .11 : .032;
+    camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(.364 * Math.max(short ? 1.21 : 1, focus/aspect)));
+    camera.setViewOffset(width,height,0,-height*clearance,width,height);
+  }
 
   function resize() {
-    width = Math.max(1, container.clientWidth);
-    height = Math.max(1, container.clientHeight);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    resizePending = false;
+    const nextWidth = Math.max(1, container.clientWidth);
+    const nextHeight = Math.max(1, container.clientHeight);
+    if (nextWidth === width && nextHeight === height) return;
+    width = nextWidth;
+    height = nextHeight;
+    const compact = width < height * 1.16;
+    const clearance = parseFloat(getComputedStyle(container).paddingTop);
+    footX = width * (compact ? .5 : .62);
+    footY = compact ? Math.min(height * .835, height - 99) : height * .907;
+    const margin = compact ? Math.min(width*.31,height*.137) + 34 : 4;
+    radius = Math.min(width * (compact ? .447 : .208), (footY - clearance - margin) / 2.575);
+    frameCamera();
     renderer.setSize(width, height, false);
     composer.setSize(width, height);
     bloomPass.resolution.set(width, height);
   }
-  resize();
 
-  const ro = new ResizeObserver(() => resize());
+  // setSize clears the drawing buffer. Never do it between the last draw and paint.
+  const ro = new ResizeObserver(() => {
+    resizePending = true;
+  });
   ro.observe(container);
 
   const onContextLost = (e: Event) => {
@@ -3431,7 +3525,7 @@ export function mountVillageScene(
   let lastMarkerPush = 0;
 
   function emitMarkers(nowMs: number) {
-    if (!callbacks.onMarkers) return;
+    if (!callbacks.onMarkers || trip || activeCameraPreset!=="overview") return;
     if (nowMs - lastMarkerPush < 48) return;
     lastMarkerPush = nowMs;
 
@@ -3464,6 +3558,33 @@ export function mountVillageScene(
   const parcelDropVec = new THREE.Vector3();
   const followDesiredPos = new THREE.Vector3();
   const followDesiredTarget = new THREE.Vector3();
+  const deliveryFocus = new THREE.Vector3();
+  let followingParcel = false;
+
+  function followParcel(now: number) {
+    if (trip && trip.willDeliver && activeCameraPreset === "overview" && !camTransition && !reducedMotion) {
+      const t = now-trip.startTime;
+      const approach = THREE.MathUtils.smootherstep(t,240,TIMINGS.arrivalMs);
+      const depart = THREE.MathUtils.smootherstep(t,TIMINGS.arrivalMs+TIMINGS.transferMs,TIMINGS.deliveryMs);
+      const mix = approach * (1-depart);
+      const zoom = 1 + mix * (width < height ? 1.42 : 1.05);
+      frameCamera();
+      // Offset the lens, not the orbit target, so dragging cancels the push-in
+      // and the user's manual camera never competes with parcel tracking.
+      const [x,y,z] = ROUTES[trip.routeIndex].dropPos;
+      deliveryFocus.set(x*.85,y+1.24,z).project(camera);
+      const w=width/zoom, h=height/zoom;
+      const left = (width-w)*.5 + deliveryFocus.x*width*.5*mix;
+      const top = (height-h)*.5 + (camera.view?.offsetY ?? 0)*(1-mix) - deliveryFocus.y*height*.5*mix;
+      camera.setViewOffset(width,height,left,top,w,h);
+      pilotRail.emissiveIntensity=.74+mix*.62;
+      followingParcel = true;
+    } else if(followingParcel) {
+      frameCamera();
+      pilotRail.emissiveIntensity=.74;
+      followingParcel=false;
+    }
+  }
 
   function animate(nowMs: number) {
     if (disposed) return;
@@ -3471,6 +3592,27 @@ export function mountVillageScene(
 
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
+    const villageFrame = inside && dive >= 1;
+    if (container.hasAttribute("data-village") !== villageFrame) {
+      container.toggleAttribute("data-village", villageFrame);
+      resizePending = true;
+    }
+    if (resizePending) resize();
+    if (!villageFrame) {
+      dive = reducedMotion ? Number(inside) : clamp01(dive + (inside ? dt : -dt) * 1.8);
+      const progress = dive*dive;
+      const scale = radius * (1 + progress * 4);
+      const x = THREE.MathUtils.lerp(footX, width*.5, dive);
+      const y = THREE.MathUtils.lerp(footY-radius*1.5, height*.5, dive);
+      lens.left = -x / scale;
+      lens.right = (width-x) / scale;
+      lens.top = 1.5 + y / scale;
+      lens.bottom = 1.5 + (y-height) / scale;
+      lens.updateProjectionMatrix();
+      globe.update(dt, reducedMotion);
+      renderer.render(room,lens);
+      return;
+    }
     const nowSec = nowMs * 0.001;
     const allDone = deliveredState.every(Boolean);
 
@@ -3487,7 +3629,7 @@ export function mountVillageScene(
 
     // Smooth atmospheric Sky Mood transitions (Midnight Aurora / Starlight Frost / Golden Alpenglow)
     const moodCfg = SKY_MOOD_CONFIGS[currentSkyMood];
-    const moodAlpha = Math.min(1, dt * 2.4);
+    const moodAlpha = reducedMotion ? 1 : Math.min(1, dt * 2.4);
     (scene.background as THREE.Color).lerp(moodCfg.bg, moodAlpha);
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.lerp(moodCfg.fog, moodAlpha);
@@ -3595,7 +3737,6 @@ export function mountVillageScene(
 
     if (trip) {
       const elapsed = nowMs - trip.startTime;
-      const route = ROUTES[trip.routeIndex];
       currentTrainBranch = trip.routeIndex;
 
       if (trip.willDeliver) {
@@ -3616,9 +3757,9 @@ export function mountVillageScene(
           currentTrainU = 0.94;
           placeTrainAt(currentTrainBranch, currentTrainU);
           const p = easeOutCubic((elapsed - TIMINGS.arrivalMs) / TIMINGS.transferMs);
-          parcelDropVec.set(...route.dropPos);
+          landmarks[trip.routeIndex].deliveredParcel.getWorldPosition(parcelDropVec);
 
-          activeParcel.visible = true;
+          activeParcel.visible = !deliveredState[trip.routeIndex];
           activeParcel.position.lerpVectors(
             new THREE.Vector3(
               flatcarGroup.position.x,
@@ -3830,7 +3971,7 @@ export function mountVillageScene(
       }
 
       // 3D Snowfall + Lively Swirling Snowglobe Blizzard Vortex!
-      snowPointsMat.size = 0.24 + flurryMix * 0.18;
+      snowPointsMat.size = 0.135 + flurryMix * 0.16;
       snowPointsMat.opacity = 0.78 + flurryMix * 0.22;
       const spAttr = snowPointsGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < snowCount; i++) {
@@ -3968,6 +4109,7 @@ export function mountVillageScene(
     controls.target.z = Math.max(-7.5, Math.min(7.5, controls.target.z));
 
     controls.update();
+    followParcel(nowMs);
     composer.render();
     emitMarkers(nowMs);
   }
@@ -3975,6 +4117,12 @@ export function mountVillageScene(
   rafId = requestAnimationFrame(animate);
 
   return {
+    setInside(value, instant = false) {
+      inside = value;
+      if (instant || reducedMotion) dive = Number(value);
+      controls.enabled = value;
+      renderer.domElement.style.cursor = value ? "grab" : "default";
+    },
     setSwitch(id: SwitchId) {
       selectedSwitchIdx = routeIndexById(id);
       updateSwitchVisuals();
@@ -4009,6 +4157,7 @@ export function mountVillageScene(
     },
     setCameraPreset(presetId: CameraPresetId) {
       activeCameraPreset = presetId;
+      frameCamera();
       callbacks.onCameraPresetChange?.(presetId);
       const preset = CAMERA_PRESETS.find((p) => p.id === presetId) ?? CAMERA_PRESETS[0];
       camTransition = {
@@ -4030,7 +4179,13 @@ export function mountVillageScene(
       currentSkyMood = mood;
     },
     cycleTreeLightMode() {
-      return cycleTreeLightModeInternal();
+      const mode = cycleTreeLightModeInternal();
+      callbacks.onTreeLightModeChange?.(mode);
+      return mode;
+    },
+    playSnowman() {
+      triggerSnowmanPlayfulEffect();
+      callbacks.onSnowmanClick?.();
     },
     triggerLocomotiveWhistle() {
       triggerLocomotiveWhistleInternal();
@@ -4042,6 +4197,10 @@ export function mountVillageScene(
       launchFireworkBurst();
     },
     triggerSnowFlurry() {
+      if (!inside) {
+        globe.shake();
+        return;
+      }
       flurryTimer = 5.2;
       triggerSparkleBurst(new THREE.Vector3(0, 3.6, -1.35), 28, 0xdcf4ff, 0xffe89e);
     },
@@ -4055,17 +4214,24 @@ export function mountVillageScene(
       disposed = true;
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      container.removeAttribute("data-village");
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("wheel",onWheel);
       renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
       controls.dispose();
+      globe.dispose();
+      pilotRail.dispose();
+      bloomPass.dispose();
+      outputPass.dispose();
       composer.dispose();
       envRT.dispose();
       textures.dispose();
       const geos = new Set<THREE.BufferGeometry>();
       const mats = new Set<THREE.Material>();
       scene.traverse((obj) => {
+        if(obj instanceof THREE.InstancedMesh) obj.dispose();
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
           if (obj.geometry) geos.add(obj.geometry);
           if (Array.isArray(obj.material)) {
