@@ -68,6 +68,15 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
+// The preview can disappear between press and release. Keep the click on
+// its original target without firing a second action on pointer-down.
+function holdPreviewTarget(event: React.PointerEvent<HTMLDivElement>) {
+  const target = event.currentTarget;
+  if (event.isTrusted && event.button === 0 && target.parentElement?.querySelector("[data-scene-preview]")) {
+    target.setPointerCapture(event.pointerId);
+  }
+}
+
 export default function Junction() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<VillageSceneHandle | null>(null);
@@ -590,8 +599,20 @@ export default function Junction() {
         </button>
       ) : exterior ? (
         <>
-          <div data-scene-tap="" className={styles.glass} aria-hidden="true" onClick={() => visit(true)} />
-          <div data-scene-tap="" className={styles.base} aria-hidden="true" onClick={handleSnowFlurry} />
+          <div
+            data-scene-tap=""
+            className={styles.glass}
+            aria-hidden="true"
+            onPointerDown={holdPreviewTarget}
+            onClick={() => visit(true)}
+          />
+          <div
+            data-scene-tap=""
+            className={styles.base}
+            aria-hidden="true"
+            onPointerDown={holdPreviewTarget}
+            onClick={handleSnowFlurry}
+          />
           <div className={styles.invitation}>
             <h1 className="rail-title">
               Gingerbread

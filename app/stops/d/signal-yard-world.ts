@@ -27,7 +27,7 @@ import {
 
 export type Ride = "yard" | "riding" | "paused" | "returning" | "away" | "dispatched";
 export type YardAction = "train" | "lever" | "ledger" | "signal" | OrnamentBrand;
-type OpeningFrame = { aspect: number; short: boolean };
+type OpeningFrame = { x: number; y: number; aspect: number; short: boolean; opacity: number };
 
 interface SignalYardCallbacks {
   onOrnamentClick: (brand: OrnamentBrand) => void;
@@ -390,11 +390,13 @@ export function mountSignalYardWorld(
   }
   const pointer = new THREE.Vector2();
   const ray = new THREE.Raycaster();
-  function hitTest(x: number, y: number, view = camera): YardAction | null {
+  function hitTest(x: number, y: number, view = camera): YardAction | null | undefined {
     if (!inYard()) return null;
     pointer.set(x * 2 - 1, 1 - y * 2);
     ray.setFromCamera(pointer, view);
-    return ray.intersectObjects(targets, false)[0]?.object.userData.action ?? null;
+    const hit = ray.intersectObjects(targets, false)[0];
+    // A wall (null) stops both casts. Only empty space (undefined) allows a second view.
+    return hit ? hit.object.userData.action ?? null : undefined;
   }
   function changeRide(next: Ride) {
     ride = next;
@@ -427,7 +429,7 @@ export function mountSignalYardWorld(
     }
     redraw();
   }
-  function openingHit(x: number, y: number, preview: OpeningFrame) {
+  function openingHit(preview: OpeningFrame) {
     // A resize during loading can also switch which side of the platform the props occupy.
     const switched = (preview.aspect <= 0.87) !== (camera.aspect <= 0.87);
     const syncTargets = () => {
@@ -441,13 +443,18 @@ export function mountSignalYardWorld(
     view.position.copy(yardEye);
     view.lookAt(yardAim);
     view.updateMatrixWorld();
-    const action = hitTest(x, y, view);
+    const action = hitTest(preview.x, preview.y, view);
     stage();
     syncTargets();
     return action;
   }
   function pick(x: number, y: number, preview?: OpeningFrame) {
-    const action = preview && ride === "yard" ? openingHit(x, y, preview) : hitTest(x, y);
+    const fading = preview && ride === "yard";
+    const posterFirst = fading && preview.opacity >= 0.5;
+    let action = posterFirst ? openingHit(preview) : hitTest(x, y);
+    if (action === undefined && fading && preview.opacity < 1) {
+      action = posterFirst ? hitTest(x, y) : openingHit(preview);
+    }
     if (action) activate(action);
   }
   function togglePause() {
@@ -469,17 +476,6 @@ export function mountSignalYardWorld(
     redraw();
   }
 
-  let start: THREE.Vector2 | null = null;
-  function down(e: PointerEvent) {
-    start = e.isPrimary && e.button === 0 ? new THREE.Vector2(e.clientX, e.clientY) : null;
-  }
-  function up(e: PointerEvent) {
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) {
-      const rect = canvas.getBoundingClientRect();
-      pick((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
-    }
-    start = null;
-  }
   function hover(e: PointerEvent) {
     if (!inYard()) return;
     const rect = canvas.getBoundingClientRect();
@@ -487,7 +483,7 @@ export function mountSignalYardWorld(
       ? null
       : hitTest((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
     canvas.style.cursor = e.buttons ? "grabbing" : action ? "pointer" : "grab";
-    highlight(action);
+    highlight(action ?? null);
   }
   function leave() {
     highlight(null);
@@ -584,8 +580,6 @@ export function mountSignalYardWorld(
   container.appendChild(canvas);
   observer.observe(container);
   controls.addEventListener("change", orbit);
-  canvas.addEventListener("pointerdown", down);
-  canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointermove", hover);
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("webglcontextlost", callbacks.onFailure);
@@ -610,8 +604,6 @@ export function mountSignalYardWorld(
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
-      canvas.removeEventListener("pointerdown", down);
-      canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointermove", hover);
       canvas.removeEventListener("webglcontextlost", callbacks.onFailure);
       canvas.removeEventListener("pointerleave", leave);

@@ -2425,6 +2425,7 @@ export function HeroTrainScene({
   const redrawRef = useRef<(() => void) | null>(null);
 
   const engineButton = useRef<HTMLButtonElement>(null);
+  const releasedEngineTouch = useRef<number | null>(null);
   const tagButtons = useRef(new Map<OrnamentBrand, HTMLButtonElement>());
   const activateTag = useRef<(brand: OrnamentBrand) => void>(() => {});
   const switchCamera = useRef<((galleryChange: boolean) => void) | null>(null);
@@ -2880,6 +2881,7 @@ export function HeroTrainScene({
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let down: PointerEvent | null = null;
+    let pressedPosterTrain = false;
 
     const targets = [...archOrnaments.map((o) => o.ornament), treeTopper, trainGroup];
     const getHitObject = (e: PointerEvent) => {
@@ -2903,7 +2905,17 @@ export function HeroTrainScene({
       onOrnamentClickRef.current?.(brand);
     };
     const handlePointerDown = (e: PointerEvent) => {
+      releasedEngineTouch.current = null;
       down = e.isPrimary && e.button === 0 ? e : null;
+      pressedPosterTrain = false;
+      const button = engineButton.current;
+      if (!down || !button || presetRef.current !== "viaduct" || !transitionActiveRef.current ||
+          !container.parentElement?.querySelector("[data-scene-preview]")) return;
+      // During the dissolve the visible train can differ from the live raycast.
+      // Probe the same CSS silhouette without taking the drag away from OrbitControls.
+      button.setAttribute("data-probe", "");
+      pressedPosterTrain = document.elementFromPoint(e.clientX, e.clientY) === button;
+      button.removeAttribute("data-probe");
     };
     const clearHover = () => {
       engineButton.current?.removeAttribute("data-hover");
@@ -2935,13 +2947,24 @@ export function HeroTrainScene({
           Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 7) return;
       const hit = getHitObject(e);
       if (hit?.ornamentBrand) activateTag.current(hit.ornamentBrand);
-      else if (hit?.isTrain) onTrainClickRef.current?.();
+      else if (hit?.isTrain || pressedPosterTrain) onTrainClickRef.current?.();
+    };
+    // Touch can release on the poster button but synthesize its click on the
+    // newly visible canvas. Only that matching click missed the native form.
+    const handleHandoffClick = (e: PointerEvent) => {
+      const released = releasedEngineTouch.current;
+      releasedEngineTouch.current = null;
+      if (e.pointerType === "touch" && released === e.pointerId && presetRef.current === "viaduct") {
+        onTrainClickRef.current?.();
+      }
     };
     const cancelPointer = () => {
+      releasedEngineTouch.current = null;
       down = null;
       clearHover();
     };
 
+    renderer.domElement.addEventListener("click", handleHandoffClick);
     renderer.domElement.addEventListener("pointerdown", handlePointerDown);
     renderer.domElement.addEventListener("pointermove", handlePointerMove);
     renderer.domElement.addEventListener("pointerup", handlePointerUp);
@@ -3169,7 +3192,7 @@ export function HeroTrainScene({
       renderOrbit();
     };
     switchCamera.current = (galleryChange) => {
-      clearHover();
+      cancelPointer();
       if (!revealed) return;
       clearStill();
       if (galleryChange && !prefersReduced) {
@@ -3238,6 +3261,7 @@ export function HeroTrainScene({
       renderer.domElement.removeEventListener("wheel", stopAutoPreset);
       renderer.domElement.removeEventListener("keydown", orbitByKey);
       controls.dispose();
+      renderer.domElement.removeEventListener("click", handleHandoffClick);
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
@@ -3288,6 +3312,10 @@ export function HeroTrainScene({
             ref={engineButton}
             className={`${styles.hotspot} ${styles.engine}`}
             aria-label="Whistle and snow flurry"
+            onPointerUp={(e) => {
+              if (e.isPrimary && e.pointerType === "touch") releasedEngineTouch.current = e.pointerId;
+            }}
+            onClick={() => { releasedEngineTouch.current = null; }}
           />
         </form>
       )}

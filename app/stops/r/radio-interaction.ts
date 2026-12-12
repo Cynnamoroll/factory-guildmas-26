@@ -69,27 +69,31 @@ export function bindReceiver({
   });
   controlsByMesh.set(radio.dial, { label: "Slide to tune", activate: tune });
 
-  function aim(e: MouseEvent) {
+  function previewAspect() {
+    const preview = canvas
+      .closest("section")
+      ?.querySelector<HTMLImageElement>('picture[data-scene-preview="r"] img');
+    return preview?.naturalWidth && Number(getComputedStyle(preview).opacity) >= 0.5
+      ? preview.naturalWidth / preview.naturalHeight
+      : undefined;
+  }
+  function aim(e: MouseEvent, posterAspect = previewAspect()) {
     const bounds = canvas.getBoundingClientRect();
     pointer.set(
       (2 * (e.clientX - bounds.left)) / bounds.width - 1,
       1 - (2 * (e.clientY - bounds.top)) / bounds.height,
     );
-    const preview = canvas
-      .closest("section")
-      ?.querySelector<HTMLImageElement>('picture[data-scene-preview="r"][data-ready="false"] img');
-    if (preview?.naturalWidth) {
+    if (posterAspect) {
       // Cover crops the reference camera frame, while the live lens widens to fit the viewport.
       const aspect = bounds.width / bounds.height;
-      const posterAspect = preview.naturalWidth / preview.naturalHeight;
       const span = (ratio: number) =>
         ratio <= 1.08 ? Math.max(6.94, 4.21 / ratio) : Math.max(4.32, 6.85 / ratio);
       pointer.multiplyScalar(span(posterAspect) / span(aspect) / Math.max(1, aspect / posterAspect));
     }
     ray.setFromCamera(pointer, camera);
   }
-  function hit(e: MouseEvent) {
-    aim(e);
+  function hit(e: MouseEvent, posterAspect?: number) {
+    aim(e, posterAspect);
     let obj: THREE.Object3D | null = ray.intersectObjects(objects, true)[0]?.object;
     while (obj && !controlsByMesh.has(obj)) obj = obj.parent;
     return obj;
@@ -105,10 +109,22 @@ export function bindReceiver({
     const distances = CHANNELS.map((ch) => Math.abs(needlePosition(ch.frequency) - x));
     state.current.onSelect(distances.indexOf(Math.min(...distances)));
   }
-  if (earlyTap) {
-    const object = hit(earlyTap);
+  // A press on the poster can outlive the fade. Touch browsers may retarget the later click to canvas.
+  const openingAspect = previewAspect();
+  function activatePoster(e: MouseEvent) {
+    const object = hit(e, openingAspect);
     if (object) controlsByMesh.get(object)?.activate();
   }
+  if (earlyTap) activatePoster(earlyTap);
+  cabinet.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.isPrimary && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        activatePoster(e);
+      }
+    },
+    { signal },
+  );
   let down: PointerEvent | null = null;
   let target: THREE.Object3D | null = null;
   function reset() {
@@ -151,10 +167,12 @@ export function bindReceiver({
   }
   function up(e: PointerEvent) {
     if (!down || down.pointerId !== e.pointerId) return;
-    if (target === radio.dial) {
-      aim(e);
-      tune();
-    } else if (target && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 6) {
+    // The dial tunes on press and drag. Recasting a tap on release could pick a different station mid-fade.
+    if (
+      target &&
+      target !== radio.dial &&
+      Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 6
+    ) {
       controlsByMesh.get(target)?.activate();
     }
     reset();
@@ -173,7 +191,7 @@ export function bindReceiver({
   );
 
   function projectFocus() {
-    if (document.activeElement !== cabinet) return;
+    if (document.activeElement !== cabinet || !cabinet.matches(":focus-visible")) return;
     point.set(0, 1.33, 0.8).applyMatrix4(radio.group.matrixWorld).project(camera);
     cabinet.style.left = `${THREE.MathUtils.clamp((1 + point.x) * 50, 30, 70)}%`;
     cabinet.style.top = `${THREE.MathUtils.clamp((1 - point.y) * 50, 20, 75)}%`;

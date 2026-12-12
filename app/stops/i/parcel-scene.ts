@@ -3,7 +3,14 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { createBench, destination } from "./bench";
 import { glow, mesh, paint, palette, place } from "./craft";
 import { createGift } from "./gift";
-import { frameCamera, previewCamera, workshopSpan, type PreviewFrame } from "./framing";
+import {
+  fadeTarget,
+  frameCamera,
+  previewCamera,
+  previewFrame,
+  workshopSpan,
+  type PreviewFrame,
+} from "./framing";
 
 export type DispatchPhase = "ready" | "dispatching" | "arrived" | "returning";
 export type CameraPreset = "workshop" | "ornaments" | "parcel" | "chute";
@@ -488,8 +495,7 @@ export function mountScene(
     if ((target === "parcel" || target === "stamp") && phase !== "ready") return null;
     return target ?? null;
   }
-  function tap(x: number, y: number, preview?: PreviewFrame) {
-    const name = hit(x, y, preview);
+  function activate(name: string | null) {
     highlight(null);
     if (name === "parcel" || name === "stamp") dispatch();
     else if (name === "tag") options.onManifest();
@@ -498,7 +504,7 @@ export function mountScene(
     else if (name) twirl(machine.ornaments.findIndex((o) => o.brand === name));
   }
   canvas.addEventListener("pointerleave", () => highlight(null), { signal });
-  let drag: { x: number; y: number; id: number; moved: boolean } | null = null;
+  let drag: { x: number; y: number; id: number; moved: boolean; frame?: PreviewFrame } | null = null;
   const touches = new Map<number, T.Vector2>();
   const gap = () => {
     const [a, b] = touches.values();
@@ -515,7 +521,7 @@ export function mountScene(
         if (drag) drag.moved = true;
         return;
       }
-      drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, frame: previewFrame(canvas) };
     },
     { signal },
   );
@@ -561,9 +567,11 @@ export function mountScene(
         drag = { ...drag, x, y };
       }
       if (drag?.id !== e.pointerId) return;
-      const tapped = !drag.moved;
+      const { moved, frame } = drag;
       drag = null;
-      if (tapped) tap(e.clientX, e.clientY);
+      if (moved) return;
+      const pick = (source?: PreviewFrame) => hit(e.clientX, e.clientY, source);
+      activate(frame ? fadeTarget(frame, pick) : pick());
     },
     { signal },
   );
@@ -627,7 +635,7 @@ export function mountScene(
   return {
     dispatch,
     reset,
-    tap,
+    tap: (x, y, preview) => activate(hit(x, y, preview)),
     highlight,
     setReducedMotion(next) {
       reduced = next;

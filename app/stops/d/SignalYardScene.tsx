@@ -18,26 +18,28 @@ async function decode(name: string) {
   return image;
 }
 
-type Pending = YardAction | Parameters<SignalYardHandle["pick"]>;
+type Tap = Parameters<SignalYardHandle["pick"]>;
+type Pending = YardAction | Tap;
 
-function openingTap(host: HTMLElement, x: number, y: number): Parameters<SignalYardHandle["pick"]> {
+function openingTap(host: HTMLElement, x: number, y: number): Tap {
+  const bounds = host.getBoundingClientRect();
+  const live: Tap = [(x - bounds.left) / bounds.width, (y - bounds.top) / bounds.height];
   const image = host.closest("section")?.querySelector<HTMLImageElement>("[data-scene-preview] img");
-  if (!image?.naturalWidth || !image.naturalHeight) {
-    const rect = host.getBoundingClientRect();
-    return [(x - rect.left) / rect.width, (y - rect.top) / rect.height];
-  }
+  if (!image?.naturalWidth || !image.naturalHeight) return live;
+  const opacity = Number(getComputedStyle(image).opacity);
+  if (!opacity) return live;
   // Undo centered object-fit: cover while the selected frame is still on screen.
   const rect = image.getBoundingClientRect();
   const scale = Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-  return [
-    0.5 + (x - rect.left - rect.width / 2) / (scale * image.naturalWidth),
-    0.5 + (y - rect.top - rect.height / 2) / (scale * image.naturalHeight),
-    {
-      aspect: image.naturalWidth / image.naturalHeight,
-      // The phone view was captured at 375×667 CSS pixels, not its 2x image height.
-      short: image.currentSrc.endsWith("/d-phone.webp"),
-    },
-  ];
+  live[2] = {
+    x: 0.5 + (x - rect.left - rect.width / 2) / (scale * image.naturalWidth),
+    y: 0.5 + (y - rect.top - rect.height / 2) / (scale * image.naturalHeight),
+    opacity,
+    aspect: image.naturalWidth / image.naturalHeight,
+    // The phone view was captured at 375×667 CSS pixels, not its 2x image height.
+    short: image.currentSrc.endsWith("/d-phone.webp"),
+  };
+  return live;
 }
 
 export function SignalYardScene() {
@@ -47,6 +49,7 @@ export function SignalYardScene() {
   const dialog = useRef<HTMLDialogElement>(null);
   const timeout = useRef(0);
   const pending = useRef<Pending[]>([]);
+  const press = useRef<{ id: number; x: number; y: number; tap: Tap } | null>(null);
   const [stage, setStage] = useState<"loading" | "ready" | "unavailable">("loading");
   const [ride, setRide] = useState<Ride>("yard");
   const [clear, setClear] = useState(true);
@@ -151,11 +154,22 @@ export function SignalYardScene() {
       <div
         ref={host}
         className={styles.canvas}
-        data-scene-tap=""
+        data-scene-tap="pointer"
         aria-hidden="true"
-        onClick={(e) => {
-          if (stage !== "loading") return;
-          act(openingTap(e.currentTarget, e.clientX, e.clientY));
+        onPointerDown={(e) => {
+          const { pointerId: id, clientX: x, clientY: y } = e;
+          press.current = !failed && e.isPrimary && e.button === 0
+            ? { id, x, y, tap: openingTap(e.currentTarget, x, y) }
+            : null;
+        }}
+        onPointerCancel={() => {
+          press.current = null;
+        }}
+        onPointerUp={(e) => {
+          const start = press.current;
+          press.current = null;
+          if (!start || failed || start.id !== e.pointerId) return;
+          if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) act(start.tap);
         }}
       />
       <div className={styles.shade} />

@@ -89,9 +89,9 @@
   height: calc(var(--radius) * 0.9);
   clip-path: polygon(10% 0, 82% 0, 82% 12%, 100% 12%, 100% 63%, 88% 63%, 92% 97%, 0 100%, 0 74%, 9% 40%);
 }
-/* While the poster covers the screen, use its photographed lens,
-   including any crop. Switch back to the live camera on the first draw. */
-.world[data-ready="false"]:has([data-scene-preview]) :is(.glass, .base) {
+/* The poster can still be opaque after the first live draw. Keep its
+   photographed lens, including any crop, until the fade removes it. */
+.world:has([data-scene-preview]) :is(.glass, .base) {
   --poster-height: max(100dvh, 62.5vw);
   --center: calc(50vw + var(--poster-height) * 0.192);
   --foot: calc(50dvh + var(--poster-height) * 0.407);
@@ -128,7 +128,7 @@
   .world [data-scene-preview="o"] img {
     object-position: 62% 90.7%;
   }
-  .world[data-ready="false"]:has([data-scene-preview]) :is(.glass, .base) {
+  .world:has([data-scene-preview]) :is(.glass, .base) {
     --poster-height: max(100dvh, 85.47vw);
     --center: 62vw;
     --foot: 90.7dvh;

@@ -86,10 +86,9 @@ export default function RadioCarScene(props: SceneProps) {
         ref={cabinet}
         className={styles.cabinet}
         onClick={(event) => {
-          // The shared preview can replay a pointer click before the raycaster exists.
-          if ((event.clientX || event.clientY) && !mount.current?.querySelector("canvas")) {
-            earlyTap.current = event.nativeEvent;
-          } else props.onCabinet();
+          if (!event.clientX && !event.clientY) props.onCabinet();
+          // After mount the receiver handles an in-flight press on pointerup, before the native click.
+          else if (!mount.current?.querySelector("canvas")) earlyTap.current = event.nativeEvent;
         }}
       >
         {props.preset === "radio" ? "Return to Radio Car" : "Inspect radio cabinet"}

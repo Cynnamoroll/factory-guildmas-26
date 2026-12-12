@@ -183,11 +183,12 @@
   pointer-events: none;
 }
 
-.worldStage[data-scene-ready="false"] .engine {
-  /* Match the opening picture's cover crop until raycasting takes over. */
+/* Keep a press on the native button if the canvas appears before pointerup. */
+.worldStage[data-scene-ready="false"] .engine,
+.worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
   --frame-ratio: 1.6;
-  left: 50%;
-  top: 50%;
+  left: 50% !important;
+  top: 50% !important;
   width: max(100%, calc(100dvh * var(--frame-ratio)));
   height: max(100%, calc(100vw / var(--frame-ratio)));
   border-radius: 0;
@@ -198,48 +199,55 @@
 }
 
 @media (min-aspect-ratio: 168/100) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: 1.778;
     clip-path: polygon(14% 42%, 43% 42%, 46% 37%, 76% 35%, 84% 52%, 84% 84%, 66% 84%, 14% 56%);
   }
 }
 
 @media (min-aspect-ratio: 19/10) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: 2.164;
     clip-path: polygon(20% 42%, 43% 42%, 46% 37%, 72% 35%, 78% 52%, 78% 84%, 64% 84%, 20% 56%);
   }
 }
 
 @media (aspect-ratio < 126/100) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: 1.18;
     clip-path: polygon(2% 42%, 37% 42%, 42% 38%, 80% 36%, 86% 52%, 86% 67%, 91% 69%, 86% 80%, 74% 83%, 2% 56%);
   }
 }
 
 @media (aspect-ratio < 105/100) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: .945;
     clip-path: polygon(0 43%, 32% 43%, 36% 39%, 73% 38%, 80% 52%, 80% 65%, 84% 67%, 78% 79%, 65% 81%, 0 56%);
   }
 }
 
 @media (aspect-ratio < 79/100) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: .695;
     clip-path: polygon(0 42%, 60% 39%, 80% 52%, 80% 77%, 45% 77%, 0 57%);
   }
 }
 
 @media (aspect-ratio < 615/1000) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: .562;
   }
 }
 
 @media (aspect-ratio < 52/100) {
-  .worldStage[data-scene-ready="false"] .engine {
+  .worldStage[data-scene-ready="false"] .engine,
+  .worldStage .engine:is([data-probe], :active:not(:focus-visible)) {
     --frame-ratio: .462;
   }
 }

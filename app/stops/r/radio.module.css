@@ -50,8 +50,8 @@
 .cabinet:not(:focus-visible) {
   opacity: 0;
 }
-/* Match the opening receiver silhouette until the canvas takes over pointer hits. */
-.stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+/* Keep the same hit area if the canvas mounts between a press and its release. */
+.stage:is(:not(:has(canvas)), :has(.cabinet:active)) .cabinet:not(:focus-visible) {
   --scale: 100dvh;
   pointer-events: auto;
   cursor: pointer;
@@ -62,24 +62,24 @@
   border-radius: 50% 50% 3% 3% / 29% 29% 3% 3%;
 }
 @media (108/100 < aspect-ratio < 1585/1000) {
-  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+  .stage:is(:not(:has(canvas)), :has(.cabinet:active)) .cabinet:not(:focus-visible) {
     --scale: max(68.24dvh, 63.07vw);
   }
 }
 @media (max-aspect-ratio: 108/100) {
-  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+  .stage:is(:not(:has(canvas)), :has(.cabinet:active)) .cabinet:not(:focus-visible) {
     --scale: 60.66dvh;
     left: 50%;
     top: calc(50% + var(--scale) * 0.23);
   }
 }
 @media (aspect-ratio < 72/100) {
-  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+  .stage:is(:not(:has(canvas)), :has(.cabinet:active)) .cabinet:not(:focus-visible) {
     --scale: max(88vw, 61dvh);
   }
 }
 @media (aspect-ratio < 615/1000) {
-  .stage:not(:has(canvas)) .cabinet:not(:focus-visible) {
+  .stage:is(:not(:has(canvas)), :has(.cabinet:active)) .cabinet:not(:focus-visible) {
     --scale: max(100vw, 46dvh);
   }
 }
